@@ -11,6 +11,7 @@ Use anonymous fixtures in a fresh private output directory. Outputs can contain 
 | [Studio demo](studio-demo/run.py) | Interactive artifact workspace with sample data | Installed Gantry; local browser |
 | [Bot development](bot_development_loop.py) | Independent Bot task/report path | Installed Gantry; synthetic customer bridge |
 | [Team workspace](team-workspace/acceptance.py) | Two identities, shared-state continuation and backup | Installed Gantry; local HTTP |
+| [Field incident handoff](incident-handoff/README.md) | Restore a mechanical change, reproduce a controller mismatch and return a versioned finding | Local HTTP; optional native FreeCAD |
 
 ## Optional CAD environment — no model calls
 

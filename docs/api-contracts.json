@@ -4147,6 +4147,10 @@
           "minLength": 1,
           "type": "string"
         },
+        "incident_basis": {
+          "minLength": 1,
+          "type": "string"
+        },
         "intent": {
           "type": "object"
         },
@@ -4159,6 +4163,10 @@
           "type": "string"
         },
         "snapshot": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source_revision": {
           "minLength": 1,
           "type": "string"
         },
@@ -6099,6 +6107,10 @@
           "type": "object"
         },
         "body": {
+          "type": "string"
+        },
+        "expected_revision": {
+          "minLength": 1,
           "type": "string"
         },
         "integration_id": {
@@ -12332,6 +12344,98 @@
         }
       },
       "required": [],
+      "type": "object"
+    }
+  },
+  "studio_record_requirement_review": {
+    "description": "studio record requirement review",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "disposition": {
+          "enum": [
+            "discrepancy",
+            "reviewed"
+          ]
+        },
+        "finding": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "mentions": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "requirement_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "revision_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "hash": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "design",
+                  "control",
+                  "test",
+                  "other"
+                ]
+              }
+            },
+            "required": [
+              "role",
+              "path",
+              "hash"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "minItems": 2,
+          "type": "array"
+        },
+        "state_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "work_id": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_id",
+        "state_id",
+        "requirement_id",
+        "revision_id",
+        "finding",
+        "disposition",
+        "sources",
+        "mentions"
+      ],
       "type": "object"
     }
   },

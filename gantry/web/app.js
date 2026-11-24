@@ -1,3 +1,4 @@
+import {incidentEvidence,observationFields,observationArgs,formCommand} from './studio_incident.js';
 import {intentKey as key} from './intent_key.js';
 import {$,esc as e,short,badge,button as b,options,toast,download} from './ui.js';
 import * as view from './views.js';
@@ -30,8 +31,8 @@ async function render(){
     if(lastSession!==r.id){selectedState='';inspector='Changes';lastSession=r.id;}
     const [value,team]=await Promise.all([api('session_details',{session_id:r.id,...(selectedState?{state_id:selectedState}:{})}),api('get_review_team',{session_id:r.id})]);if(current!==revision)return;detail={...value,review_team:team.team};
     $('#breadcrumb').innerHTML=`<a href="#sessions">Sessions</a><span class="muted">/</span><span>${e(detail.session.title)}</span>`;
-    $('#main').innerHTML=view.session(data,detail,inspector,location.origin+base);
-    $('#note-form').onsubmit=async event=>{event.preventDefault();const submit=event.submitter;submit.disabled=true;try{await api('add_session_note',{session_id:r.id,body:$('#note-body').value});toast('Context saved');await refresh();}catch(err){fail(err);}finally{submit.disabled=false;}};
+    $('#main').innerHTML=view.session(data,detail,inspector,location.origin+base,identity);
+    if($('#note-form'))$('#note-form').onsubmit=async event=>{event.preventDefault();const submit=event.submitter;submit.disabled=true;try{await api('add_session_note',{session_id:r.id,body:$('#note-body').value});toast('Context saved');await refresh();}catch(err){fail(err);}finally{submit.disabled=false;}};
   }else if(r.name==='reviews'||r.name==='review'){
     const record=r.name==='review'?await api('get_change_review',{submission_id:r.id}):null;
     const sid=record?.session_id||r.id;
@@ -48,7 +49,7 @@ async function render(){
   }else{
     const name=['sessions','inbox','projects','integrations'].includes(r.name)?r.name:'sessions';
     $('#breadcrumb').textContent={sessions:'Sessions',inbox:'Incoming',projects:'Projects',integrations:'Integrations'}[name];
-    $('#main').innerHTML=name==='sessions'?view.sessions(data,filter):view[name](data);
+    $('#main').innerHTML=name==='sessions'?view.sessions(data,filter):name==='inbox'?view.inbox(data,identity,r.id):view[name](data);
   }
   $('#project-filter')?.addEventListener('change',event=>{filter.project=event.target.value;render().catch(fail);});
   $('#status-filter')?.addEventListener('change',event=>{filter.status=event.target.value;render().catch(fail);});
@@ -60,6 +61,7 @@ async function projectForm(id){const p=data.projects.find(x=>x.id===id);modal(p?
 async function newSession(pid='',signalId=''){
   if(!data.projects.length)return projectForm();
   const source=data.signals.find(s=>s.id===signalId);pid=source?.project_id||pid||data.projects[0].id;
+  if(source?.kind==='observation'&&source.unit)return investigateObservation(signalId);
   const pd=await api('project_details',{project_id:pid});
   const bundles=pd.uploads.map(u=>({id:u.snapshot,name:u.summary+' · '+u.file_count+' files'}));
   const starts=(pd.project.baseline_state?[{id:'baseline',name:'Shared baseline · '+short(pd.project.baseline_state)}]:[]).concat(bundles);
@@ -69,15 +71,77 @@ async function newSession(pid='',signalId=''){
   },'Create session');
   $('[name=project_id]',$('#dialog')).onchange=event=>{const next=event.target.value;closeModal();newSession(next,signalId).catch(fail);};
 }
+async function recordObservation(pid){
+  const connections=data.integrations.filter(i=>i.provider==='monitoring'&&i.enabled&&(!pid||i.project_id===pid))
+    .map(i=>({...i,name:(data.projects.find(p=>p.id===i.project_id)?.name||i.project_id)+' · '+i.name}));
+  if(!connections.length)throw new Error('Enable a monitoring connection for this project first.');
+  const bundles=pid&&(!identity.allowed_commands||identity.allowed_commands.includes('project_details'))
+    ?(await api('project_details',{project_id:pid})).uploads:[];
+  modal('Record field observation',observationFields(connections,bundles),async form=>{
+    await api('ingest_signal',observationArgs(formData(form)));toast('Field observation saved');
+  },'Record observation');
+}
+async function investigateObservation(signalId){
+  const source=await api('get_signal',{signal_id:signalId});
+  const incident=source.incident;
+  if(!incident?.basis_id)throw new Error('Could not load the field configuration for this report.');
+  const pd=await api('project_details',{project_id:source.project_id});
+  const references=new Map();
+  function add(kind,id,label){
+    if(id&&!references.has(id))references.set(id,{id,kind,name:label+' · '+short(id)});
+  }
+  add('state_id',incident.observed_state_id,'Reported state');
+  add('state_id',pd.project.baseline_state,'Project baseline');
+  for(const session of data.sessions.filter(s=>s.project_id===source.project_id))
+    add('state_id',session.active_state,session.title);
+  for(const bundle of pd.uploads)add('snapshot',bundle.snapshot,bundle.summary);
+  if(!references.size){
+    modal('Investigation needs a starting point',incidentEvidence(incident)+'<p>Save a baseline or upload a starting bundle from Projects &amp; uploads, then reopen this report.</p>',null);
+    return;
+  }
+  const create=formCommand(api,'create_product_session');
+  const fields=incidentEvidence(incident)+area('Reported observation','observation',source.body||'','readonly')+
+    field('Investigation title','title',source.title,'required maxlength="240"')+
+    area('Goal & acceptance conditions','goal','','required')+
+    `<label>Investigation basis<select name="start" required><option value="">Select a working reference</option>${options([...references.values()],'id','name',incident.observed_state_id||'')}</select></label>
+     <p class="caption">A working reference is the starting point for reproduction. Reported configuration stays attached to this case.</p>`;
+  modal('Investigate field observation',fields,async form=>{
+    const f=formData(form),basis=references.get(f.start);
+    if(!basis)throw new Error('Select a saved state or uploaded bundle.');
+    const result=await create({project_id:source.project_id,signal_id:source.id,
+      source_revision:source.revision_id,incident_basis:incident.basis_id,title:f.title,goal:f.goal,[basis.kind]:basis.id});
+    location.hash='session/'+result.session.id;toast('Investigation opened');
+  },'Start investigation');
+}
+function startIncidentWork(){
+  const session=detail.session, state=detail.state?.state;
+  if(!state||!detail.link.incident)throw new Error('Choose the incident and a saved state first.');
+  const participants=[...new Set([session.owner,...session.actors])].map(id=>({id,name:id}));
+  const fields=field('Work title','title',session.title,'required maxlength="240"')+
+    area('Purpose','purpose',detail.link.goal||'','required')+
+    `<label>Assignee<select name="assignee">${options(participants,'id','name',identity.id)}</select></label>`+
+    `<label>Editable files<select name="paths" multiple size="5">${options(Object.keys(detail.state.manifest).sort().map(id=>({id,name:id})))}</select></label>`+
+    area('Additional target paths (one per line)','scope','','placeholder="Optional new files or folders"')+
+    `<p class="caption">Starting state <code>${e(state.id)}</code>. Manage the investigation team in Session settings.</p>`;
+  const create=formCommand(api,'begin_change');
+  modal('Start incident work',fields,async form=>{
+    const f=formData(form);
+    const paths=[...new Set([...new FormData(form).getAll('paths'),...f.scope.split('\n').map(x=>x.trim()).filter(Boolean)])];
+    if(!paths.length)throw new Error('Select at least one editable file or enter a target path.');
+    const result=await create({state_id:state.id,title:f.title,purpose:f.purpose,assignee:f.assignee,
+      write_scope:paths,dependencies:[]});
+    location.hash='studio-work/'+encodeURIComponent(result.id);toast('Work started from the selected version');
+  },'Start work');
+}
 async function upload(pid,sid){if(!pid)throw new Error('Link this session to a project first.');modal('Upload saved files',`<p>Save editable sources and the assets needed to continue. Files are retained as immutable artifacts; uploading does not adopt a design.</p>${field('Bundle description','summary','','required placeholder="e.g. CAD, controller and failure logs"')}<label>Category<select name="category">${['cad','electrical','code','simulation','logs','other'].map(x=>`<option>${x}</option>`).join('')}</select></label><label>Files<input name="files" type="file" multiple required></label><p class="caption">32 MiB per file · 48 MiB per batch. Credentials are not accepted. Use the local adapter for directory capture and larger bundles.</p>`,async form=>{
     const files=[...$('[name=files]',form).files];if(files.length>200||files.reduce((n,f)=>n+f.size,0)>48*1024*1024)throw new Error('Upload limit: 200 files, 48 MiB per batch.');const values={};
     for(const f of files){if(f.size>32*1024*1024)throw new Error(f.name+' exceeds 32 MiB.');if(values[f.name])throw new Error('Duplicate filename: '+f.name);values[f.name]=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(f);});}
     await api('upload_project_files',{project_id:pid,...(sid?{session_id:sid}:{}),summary:form.summary.value,category:form.category.value,files:values});toast('Files saved. Current development state is unchanged.');
   },'Upload');}
-async function integrationForm(id='',provider='github'){
+async function integrationForm(id='',provider='github',pid=''){
   if(!data.projects.length)return projectForm();const i=data.integrations.find(x=>x.id===id);provider=i?.provider||provider;
   const workspace=$('#workspace').value.trim().toUpperCase().replaceAll('-','_');const example='GANTRY_CONNECTOR_'+(workspace?workspace+'_':'')+'GITHUB';
-  modal(i?'Configure connection':'Connect '+(provider==='github'?'GitHub':'Monitoring API'),projectSelect(i?.project_id)+`<input type="hidden" name="provider" value="${e(provider)}">`+field('Connection name','name',i?.name||(provider==='github'?'GitHub':'Operational monitoring'),'required')+(provider==='github'?field('Repository','repository',i?.repository||'','required placeholder="owner/repository"')+field('Server credential reference (private repositories)','credential_ref',i?.credential_ref||'',`placeholder="${example}"`)+`<p class="caption">The operator sets this environment variable on the cloud server. Do not paste a token here. Leave blank for public repositories.</p>`:`<p>Send authenticated POST requests to <code>/v1/commands/ingest_signal</code>. Use a scoped service identity with read + record permissions.</p>${i?`<pre>${e(JSON.stringify({integration_id:i.id,source_event_id:'unique-event-id',title:'Head stalled',body:'Operational observation',occurred_at:'2026-09-22T12:00:00Z',observed_configuration:{hardware:'unknown',software:'unknown'}},null,2))}</pre>`:''}`)+`<label class="check-label"><input type="checkbox" name="enabled" ${!i||i.enabled?'checked':''}> Enable connection</label>`,async form=>{
+  modal(i?'Configure connection':'Connect '+(provider==='github'?'GitHub':'Monitoring API'),projectSelect(i?.project_id||pid)+`<input type="hidden" name="provider" value="${e(provider)}">`+field('Connection name','name',i?.name||(provider==='github'?'GitHub':'Operational monitoring'),'required')+(provider==='github'?field('Repository','repository',i?.repository||'','required placeholder="owner/repository"')+field('Server credential reference (private repositories)','credential_ref',i?.credential_ref||'',`placeholder="${example}"`)+`<p class="caption">The operator sets this environment variable on the cloud server. Do not paste a token here. Leave blank for public repositories.</p>`:`<p>Send authenticated POST requests to <code>/v1/commands/ingest_signal</code>. Use a scoped service identity with read + record permissions.</p>${i?`<pre>${e(JSON.stringify({integration_id:i.id,source_event_id:'unique-event-id',title:'Head stalled',body:'Operational observation',occurred_at:'2026-09-22T12:00:00Z',observed_configuration:{hardware:'unknown',software:'unknown'}},null,2))}</pre>`:''}`)+`<label class="check-label"><input type="checkbox" name="enabled" ${!i||i.enabled?'checked':''}> Enable connection</label>`,async form=>{
     const f=formData(form);f.enabled=form.enabled.checked;if(!f.credential_ref)delete f.credential_ref;const saved=await api('configure_integration',{...f,...(i?{integration_id:i.id,version:i.version}:{})});toast(saved.enabled?'Connection configured. Synchronize to verify access.':'Connection disconnected. Existing evidence retained.');
   },'Save connection');
   if(i){$('[name=project_id]',$('#dialog')).disabled=true;const el=$('[name=repository]',$('#dialog'));if(el)el.readOnly=true;const submit=dialogSubmit;dialogSubmit=form=>{const project=$('[name=project_id]',form);project.disabled=false;return submit(form);};}
@@ -128,11 +192,12 @@ const actions={
   'analysis-record':id=>{const run=automationStatus.projects.flatMap(p=>p.runs).find(r=>r.id===id);modal('Analysis record',`<pre>${e(JSON.stringify(run,null,2))}</pre>`,null);},
   'new-project':()=>projectForm(),'edit-project':id=>projectForm(id),'new-session':id=>newSession(id),
   'board':()=>{filter.layout='board';return render();},'list':()=>{filter.layout='list';return render();},
-  'from-source':id=>newSession('',id),'source':async id=>modal('Source evidence',view.sourceDetails(await api('get_signal',{signal_id:id})),null),
+  'record-observation':recordObservation,'incident-work':startIncidentWork,'from-source':id=>newSession('',id),
+  'source':async id=>{const source=await api('get_signal',{signal_id:id});modal('Source evidence',view.sourceDetails(source)+incidentEvidence(source.incident),null);},
   'upload':id=>upload(id),'session-upload':()=>upload(detail.link.project_id,detail.session.id),'upload-files':browseUpload,
   'download-upload':(id,el)=>downloadFile(el.dataset.snapshot,id),'download-file':id=>downloadFile(detail.state.state.snapshot,id),
   'download-context':()=>download('gantry-context.json',JSON.stringify(detail.state,null,2)),
-  'connect':()=>integrationForm(),'connect-github':()=>integrationForm(),'connect-monitoring':()=>integrationForm('','monitoring'),'integration-config':id=>integrationForm(id),
+  'connect':()=>integrationForm(),'connect-github':()=>integrationForm(),'connect-monitoring':pid=>integrationForm('','monitoring',pid),'integration-config':id=>integrationForm(id),
   'sync':async id=>{const result=await api('sync_integration',{integration_id:id});if(!result.synced)throw new Error(result.error.message);toast('GitHub synchronized: '+result.signal_ids.length+' issues / PRs');await refresh();},
   'inspect':name=>{inspector=name;return render();},'session-settings':sessionSettings,
   'request-mentor':()=>modal('Request Mentor',area('What should Mentor investigate?','summary','','required placeholder="Use the saved state and source evidence to propose the next bounded task."')+'<p>Saved to the queue. A configured Mentor worker must be online to generate a proposal.</p>',async form=>{await api('request_mentor',{session_id:detail.session.id,summary:form.summary.value});toast('Mentor request saved');},'Request proposal'),

@@ -11,6 +11,7 @@ Start with the task you want to perform. Verification reports and implementation
 | Create persistent Bots from project and organization sources | [Crew setup](CREW_SETUP.md) |
 | Navigate artifacts, changes and conversations | [Studio](STUDIO_UI.md) |
 | Capture, share, restore and continue saved work | [Connected workspaces](CONNECTED_WORKSPACE.md) |
+| Hand a unit incident from mechanical to controls engineering | [Field incident handoff](FIELD_HANDOFF.md) |
 | Follow the normal development/review loop | [Workflow](WORKFLOW.md) |
 | Link requirements to work and evidence | [Requirement traceability](REQUIREMENT_TRACEABILITY.md) |
 | Turn results into another correction or test | [Design change loop](DESIGN_CHANGE_LOOP.md) |

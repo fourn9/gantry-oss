@@ -13,6 +13,7 @@ READ_TOOLS.update({'get_persistent_bot', 'list_persistent_memories', 'bot_inbox'
 DEVELOP_TOOLS = set('record capture_artifact begin_change checkpoint_change share_change integrate_changes submit_change_review respond_to_change_review create_work claim_work submit_work discuss'.split())
 DEVELOP_TOOLS.add('extract_json_evidence')
 DEVELOP_TOOLS.update({'studio_comment','studio_acknowledge','studio_import_update','studio_share_update','studio_sync_update','record_state_restore'})
+DEVELOP_TOOLS.add('studio_record_requirement_review')
 REVIEW_TOOLS = set('claim_change_review submit_specialist_review complete_change_review propose_review_work reflect_change_review claim_mentor_job check_mentor_job finish_mentor_job fail_mentor_job'.split())
 REVIEW_TOOLS.add('recover_mentor_job')
 READ_TOOLS.update({'get_bot_context', 'list_bot_memories', 'list_team_messages', 'get_team_proposal', 'get_crew_setup', 'list_crew_setups'})
