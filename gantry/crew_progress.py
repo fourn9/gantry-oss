@@ -14,6 +14,11 @@ def validate_guide(config):
     if 'evidence_guide' not in config:
         return
     guide = config['evidence_guide']
+    if isinstance(guide, dict) and 'reuse_evidence' in guide:
+        require(type(guide['reuse_evidence']) is bool and isinstance(guide.get('consultation_policy'),dict)
+                and 'literal_source' in guide['consultation_policy'], 'invalid_input',
+                'Receipt reuse applies to a configured literal handoff')
+        guide = {k:v for k,v in guide.items() if k != 'reuse_evidence'}
     require(config.get('agent_loop') and config.get('workflow') == 'bot_development'
             and isinstance(guide, dict) and set(guide) in ({'source'}, {'source','publish_observed'}, {'source','candidate','check_tool'},
                 {'source','candidate','check_tool','consultation_policy'}),
@@ -121,7 +126,19 @@ def evidence_guide(full, files, config, check_basis):
     elif task['kind'] != 'report' or not full.get('response_request'):
         return None
     receipts = list(_receipts(full))
-    observed = _observed(receipts, source, files, manifest)
+    reuse = None
+    if route and 'literal_source' in config['consultation_policy'] and config.get('reuse_evidence', True):
+        # A review or definition can change while the file contents stay identical.
+        answers = [(q.get('id'), q.get('answer_id'), q.get('reviewed_basis'), q.get('status'))
+                   for q in full.get('consultations', [])]
+        basis = digest([task['id'], task.get('attempt'), state, task.get('discussion_version'),
+                        (full.get('personal_preferences') or {}).get('basis'), source,
+                        manifest.get(source['path'], {}).get('hash'), route['basis'], check_basis, answers])
+        reuse = {'basis': basis, 'read': None, 'check': None}
+    def current(action):
+        return reuse is None or (action.get('input_state') == state and action.get('attempt') == task.get('attempt')
+                                 and action['details'].get('evidence_basis') == reuse['basis'])
+    observed = _observed((r for r in receipts if current(r[0])), source, files, manifest)
     consultation = _consultation(full, receipts)
     check = {'name':config.get('check_tool'),'status':'not_observed'}
     edit = previous_check = None
@@ -130,7 +147,7 @@ def evidence_guide(full, files, config, check_basis):
                 and not result.get('error') and result.get('hash') == manifest.get(candidate, {}).get('hash') and candidate in manifest):
             edit = action['id']
         if candidate and action['kind'] == 'tool' and args.get('name') == check['name'] and not result.get('diagnostic'):
-            if action.get('input_state') != state or not check_basis or result.get('check_definition') != check_basis:
+            if not current(action) or action.get('input_state') != state or not check_basis or result.get('check_definition') != check_basis:
                 if previous_check is None:
                     previous_check = {'state_id':action.get('input_state'),'action_id':action['id'],
                                       'same_definition':bool(check_basis and result.get('check_definition') == check_basis)}
@@ -164,6 +181,10 @@ def evidence_guide(full, files, config, check_basis):
         extra['literal'] = crew_literal.candidate(full,route,config)
         if route['status']!='consistent' and not extra['literal']['value'] and not (consultation and consultation['status'] in {'open','answered'}):
             phase, focus = 'consult_responsible_peer',['ask']
+    if reuse is not None:
+        reuse['read'] = observed['action_id'] if observed else None
+        reuse['check'] = check['action_id'] if check['status'] == 'passed' else None
+        extra['reuse'] = reuse
     if crew_literal.publication_enabled(full,config):
         extra['publication'] = crew_literal.publication(full,config,observed)
     return {**extra, 'state_id':state,'source':source,'observed':observed,'candidate':candidate,'candidate_hash':manifest.get(candidate, {}).get('hash'),'edit_action_id':edit,
@@ -188,3 +209,21 @@ def choose_focused(choose, prompt, options, kinds, guide, candidate_write_hashes
         return choose(prompt, options)
     choice = choose(prompt, [*focus, escape])
     return choose(prompt, options) if choice == escape else choice
+
+
+def choose_with_receipts(choose, prompt, options, preferred, repeat_receipts):
+    """Offer an explicit recheck when the same operation already has a current receipt."""
+    covered = [option for option in options if repeat_receipts.get(option)]
+    focus = {option: ('preferred' if option == preferred else 'other') for option in options}
+    if not covered:
+        return choose_focused(choose, prompt, options, focus, {'focus_actions': ['preferred']})
+    reopen = 'Reinspect or rerun a completed step'
+    ordinary = [option for option in options if option not in covered]
+    if not ordinary or reopen in options:
+        return choose(prompt, options)
+    ordinary.append(reopen)
+    focus[reopen] = 'other'
+    decision = choose_focused(choose, prompt, ordinary, focus, {'focus_actions': ['preferred']})
+    if decision == reopen:
+        return choose(prompt + '\nChoose the completed step you need to repeat.', covered)
+    return decision

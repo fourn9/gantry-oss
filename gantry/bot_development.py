@@ -66,6 +66,8 @@ register('checkpoint_bot_task', {'task_id': S, 'fence': S, 'preferences_basis': 
     'rationale': S, 'unfinished': A, 'capture': CAPTURE, 'context': CONTEXT},
     ['task_id', 'fence', 'snapshot', 'summary', 'rationale', 'unfinished', 'capture'])
 register('finish_bot_task', {'task_id': S, 'fence': S, 'preferences_basis': S,
+    'reviewed_state': {'type':'object','properties':{'state_id':S,'discussion_version':{'type':'integer','minimum':0}},
+                       'required':['state_id','discussion_version'],'additionalProperties':False},
     'checked_submission': {'type':'object','properties':{'action_id':S,'discussion_version':{'type':'integer','minimum':0}},
                            'required':['action_id','discussion_version'],'additionalProperties':False}, 'report': {
     'type': 'object', 'properties': REPORT, 'required': REPORT_REQUIRED, 'additionalProperties': False}},
@@ -445,6 +447,9 @@ class BotDevelopmentMixin:
     def cmd_finish_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con); self.allowed(actor, 'record')
         report = copy.deepcopy(a['report']); b = self._bd_binding(s, task['session_id'], task['bot_id'])
+        if 'reviewed_state' in a:
+            require(a['reviewed_state'] == {'state_id': task.get('output_state',task['state_id']),
+                    'discussion_version': task['discussion_version']}, 'stale_basis', 'Reviewed state changed before submission')
         if 'checked_submission' in a:
             verify_submission(s,task,report,a['checked_submission'])
         verify_report(self, s, actor, task, report)

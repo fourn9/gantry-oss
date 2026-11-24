@@ -35,8 +35,12 @@ def metrics(model, directory):
         arm = 'routed' if routed else 'prior'
         if handoff:
             arm = 'bound' if routed else 'routed'
+            if manifest.get('compare_reuse'):
+                arm = 'reuse' if routed else 'bound'
             extras = {'cohort':manifest['study'], 'frozen_commit':manifest['commit'], 'conditional_checks':row.get('auto_checks',0), 'wrong_peer_reports':row['wrong_peer_reports'],
                       'wrong_edits':row['wrong_edits'], 'conditional_submits':row['auto_submits']}
+        if manifest.get('compare_reuse'):
+            extras.update(repeated_reads=row['repeated_reads'], repeated_passed_checks=row['repeated_passed_checks'])
         yield {**extras, 'model':model,'case':row['case'],'condition':row['condition'],'memory':int(memory),'rotation':rotation,
                'arm':arm,'status':row['status'],'accepted':int(accepted),
                'correct_file':int(row['correct_file']),'final_state_check':int(bool(row['check_receipts'])),

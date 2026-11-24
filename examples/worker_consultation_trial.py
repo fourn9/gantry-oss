@@ -57,7 +57,10 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--handoff',choices=['pilot','regression','held-out','transfer'],help='Compare the routed baseline with evidence-bound handoff')
+    parser.add_argument('--compare-reuse', action='store_true', help='Pair the previous literal handoff with current-receipt reuse')
     args = parser.parse_args()
+    if args.compare_reuse and not args.handoff:
+        parser.error('--compare-reuse needs a handoff cohort')
     root = args.output.resolve()
     if (root.exists() or root.is_relative_to(Path(__file__).resolve().parents[1])
             or not args.smoke and not args.model):
@@ -94,11 +97,13 @@ def main():
         groups = [(SMOKE,False,0,True)] if args.smoke else list(itertools.product(cases,(False,True),range(2),(False,True)))
         random.Random(2531).shuffle(groups)
         manifest = {'commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=Path(__file__).parent,text=True).strip(),
-                    'study':args.handoff or 'routing', 'model_load_seconds':load_seconds,'states':states,'groups':groups,'limits':{'requester':8,'peer':4}}
+                    'study':args.handoff or 'routing', 'compare_reuse':args.compare_reuse, 'model_load_seconds':load_seconds,'states':states,'groups':groups,'limits':{'requester':8,'peer':4}}
         (root/'manifest.json').write_text(json.dumps(manifest,indent=2))
         for i,(case,memory,rotation,routed) in enumerate(groups):
             n = len(model.transcript) if model else 0
             spec = {'enabled':routed or bool(args.handoff), 'handoff':routed and bool(args.handoff),'policy':policy,'require_peer':case[1]!='consistent'}
+            if args.compare_reuse:
+                spec.update(handoff=True, reuse=routed)
             row = run(f,model,root/str(i),fixture(case),states[case[0]],past,mid,memory,True,rotation,
                       smoke=args.smoke,guided=True,retry_aware=True,routing_study=spec)
             row.update(routed=routed,condition=case[1],model_calls=len(model.transcript)-n if model else 0)

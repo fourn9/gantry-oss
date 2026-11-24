@@ -502,6 +502,10 @@ def action_input(full, workspace, config, last_result, number):
                     'Choose it only when this check completes your work. A distinct fenced finish follows exact-state success. '
                     'Save the required literal before this check. Supply diagnostic_reason to measure an earlier candidate; diagnostic checks cannot submit.')
                 context['instruction'] += ' The bound literal carries the exact candidate bytes and expected hash. Escalate unresolved engineering tradeoffs.'
+            if guide.get('reuse'):
+                context['instruction'] += (' Use the read and passing check receipts in evidence_guide.reuse for this revision. '
+                    'Repeat a covered step when you need an independent observation. Otherwise act on the evidence or submit. '
+                    'A missing receipt means that step has no reusable result.')
             if guide.get('publication'):
                 context['instruction'] += ' To report the observed category, use the supplied publication summary and observation in finish. Retain limitations.'
             guide['focus_actions'] = [a for a in guide['focus_actions'] if a in context['action_schemas']]
@@ -539,7 +543,13 @@ def run_actions(client, initial, ref, infer, config, root):
         if saved is None:
             input_path = step/'input.json'
             with span(step, 'context'):
-                context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
+                context = json.loads(input_path.read_text()) if input_path.exists() else None
+                if context and (context.get('evidence_guide') or {}).get('reuse'):
+                    live = _routed_guide(full, workspace, config) or {}
+                    if context['evidence_guide']['reuse']['basis'] != (live.get('reuse') or {}).get('basis'):
+                        context = None
+                if context is None:
+                    context = action_input(full, workspace, config, state['last_result'], number)
             persist(input_path, context)
             with span(step, 'model'):
                 schema = json.loads(json.dumps(SCHEMA))
@@ -560,9 +570,20 @@ def run_actions(client, initial, ref, infer, config, root):
                      'input_state': full['development']['state']['id'],
                      'discussion_version': context['task']['discussion_version'],
                      'preferences_basis': (context.get('personal_preferences') or {}).get('basis', digest([]))}
+            reuse = (context.get('evidence_guide') or {}).get('reuse')
+            if reuse:
+                saved['evidence_basis'] = reuse['basis']
             if guard:
                 saved['submission_guard'] = guard
             persist(marker, saved)
+        elif saved['phase'] == 'prepared' and saved.get('evidence_basis'):
+            live = _routed_guide(full, workspace, config) or {}
+            if saved['evidence_basis'] != (live.get('reuse') or {}).get('basis'):
+                saved.update(phase='stale', result={'error':'stale_basis', 'discarded_model_answer':True})
+                persist(marker, saved)
+                state.update(next=number+1, last_result=saved['result'])
+                persist(state_path, state)
+                continue
         output = saved['receipt']['output']; action = output['action']
         key = 'crew-action:' + digest([ref['task_id'], initial['task']['attempt'], number])
         if saved['phase'] == 'executing':
@@ -608,6 +629,12 @@ def run_actions(client, initial, ref, infer, config, root):
                                     'Read the registered source and send its cited observation, or report a blocker')
                         guide = _routed_guide(full, workspace, config)
                         if guide:
+                            if guide.get('reuse'):
+                                require(guide['reuse']['basis'] == saved.get('evidence_basis') and
+                                        safe_fingerprint(workspace) == digest({p:v['hash'] for p,v in full['development']['manifest'].items()}),
+                                        'evidence_required', 'Reconfirm evidence on the current saved workspace')
+                                saved['reviewed_state'] = {'state_id': full['development']['state']['id'],
+                                                          'discussion_version': full['task']['discussion_version']}
                             if 'literal' in guide:
                                 require(guide['literal']['matches'],'evidence_required','Candidate must match the current reviewed value')
                             route = guide['routing']
@@ -642,6 +669,7 @@ def run_actions(client, initial, ref, infer, config, root):
                 state.update(next=number+1, last_result=saved['result']); persist(state_path, state); continue
             saved['record_args'] = {**ref, 'kind': action, 'details': {'rationale': output['rationale'],
                 'arguments': output['arguments_json'], 'result': saved['result'],
+                **({'evidence_basis': saved['evidence_basis']} if 'evidence_basis' in saved else {}),
                 'guidance_basis': saved.get('preferences_basis'),
                 'workspace_before': saved['before'], 'workspace_after': safe_fingerprint(workspace),
                 'provider': saved['receipt'].get('provider', {'kind': 'injected_test_inference'}), 'round': number}}
@@ -667,7 +695,7 @@ def run_actions(client, initial, ref, infer, config, root):
         if action == 'finish' and 'report' in saved['result']:
             report = saved['result']['report']
             if 'final_args' not in saved:
-                saved.update(final_args={**ref, **({'checked_submission':saved['submission_guard']} if 'submission_guard' in saved else {}), 'preferences_basis':saved.get('preferences_basis',digest([])), 'report': {k: v for k, v in report.items() if k != 'edits'}},
+                saved.update(final_args={**ref, **({'reviewed_state':saved['reviewed_state']} if 'reviewed_state' in saved else {}), **({'checked_submission':saved['submission_guard']} if 'submission_guard' in saved else {}), 'preferences_basis':saved.get('preferences_basis',digest([])), 'report': {k: v for k, v in report.items() if k != 'edits'}},
                              phase='finalizing')
                 persist(marker, saved)
             try:

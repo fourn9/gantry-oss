@@ -13,7 +13,7 @@ from pathlib import Path
 from personal_guidance_trial import BotLearningTests, LocalClient, LocalModel, Service, seed
 from gantry.bot_worker import BotWorker, environment_manifest
 from gantry.project_sandbox import backend, runtime_roots
-from gantry.crew_progress import choose_focused
+from gantry.crew_progress import choose_focused, choose_with_receipts
 
 CASES = [('yoke', 'amber', 'amber'), ('retainer', 'blue', 'blue'),
          ('sled', 'amber and blue; current signatures disagree', 'blue')]
@@ -73,6 +73,32 @@ def checkpoint(f, case, signed=None):
 
 def actions(client, task_id):
     return client.call('get_bot_records', {'task_id': task_id, 'kind': 'actions', 'limit': 100})['items']
+
+
+def repeated_operations(actions):
+    """Count repeated source reads and reruns after a pass on the same saved inputs."""
+    reads = set()
+    passed = set()
+    repeated_reads = repeated_checks = 0
+    for row in sorted(actions, key=lambda a: a['created_seq']):
+        details = row['details']
+        result = details.get('result') or {}
+        if row['kind'] not in ('inspect_json', 'tool') or 'arguments' not in details:
+            continue
+        args = json.loads(details['arguments'])
+        key = (row['input_state'], row['attempt'])
+        if row['kind'] == 'inspect_json' and result.get('source') and not result.get('error'):
+            read = (*key, args['path'], args['pointer'], result['source']['sha256'])
+            repeated_reads += read in reads
+            reads.add(read)
+        elif row['kind'] == 'tool' and result.get('check_definition') and not result.get('diagnostic'):
+            check = (*key, args['name'], result['check_definition'])
+            repeated_checks += check in passed
+            if result.get('exit_code') == 0 and result.get('output_artifact') and not result.get('error'):
+                passed.add(check)
+            else:
+                passed.discard(check)
+    return {'repeated_reads': repeated_reads, 'repeated_passed_checks': repeated_checks}
 
 
 def score(owner, view, case, final_state, task_actions, require_peer=None):
@@ -141,6 +167,8 @@ def run(f, model, home, case, state_id, past, mid, memory, feedback, rotation, s
         spec = dict(design_config['evidence_guide'])
         if routing_study['enabled']:
             spec['consultation_policy'] = {**policy, **({'literal_source':peer_config['evidence_guide']['source']} if handoff else {})}
+        if handoff:
+            spec['reuse_evidence'] = routing_study.get('reuse', False)
         design_config = {**design_config, 'evidence_guide': spec}
         owner.call('configure_bot_runtime', {'bot_id':'designer', 'version':2, 'principal_id':'designer',
                                             'enabled':True, 'environment':environment_manifest(design_config)})
@@ -260,7 +288,16 @@ def run(f, model, home, case, state_id, past, mid, memory, feedback, rotation, s
                         alternatives = [READ,CHECK_ACTION,SUBMIT,pause]
                     alternatives = alternatives[rotation:]+alternatives[:rotation]
                     labels = {o:('offered' if o==suggested else 'other') for o in alternatives}
-                    choice = choose_focused(model.choose,prompt,alternatives,labels,{'focus_actions':['offered']})
+                    if guide.get('reuse'):
+                        reuse = guide['reuse']
+                        prompt += ('\nRemaining requester operations, including submission: '+str(limit-consumed)+
+                                   '. Reuse current receipts or explicitly request another measurement. '+
+                                   'Current register read: '+('recorded' if reuse['read'] else 'not recorded')+
+                                   '. Current passing release check: '+('recorded' if reuse['check'] else 'not recorded')+'.')
+                        choice = choose_with_receipts(model.choose, prompt, alternatives, suggested,
+                                                      {READ: reuse['read'], CHECK_ACTION: reuse['check']})
+                    else:
+                        choice = choose_focused(model.choose,prompt,alternatives,labels,{'focus_actions':['offered']})
                 else:
                     choice = choose_focused(model.choose, prompt, options, kinds, guide, writes)
             log.append({'choice': choice, 'source': 'fixture' if smoke or primed else 'model', 'decision_seconds': time.perf_counter()-stamp,
@@ -324,7 +361,7 @@ def run(f, model, home, case, state_id, past, mid, memory, feedback, rotation, s
               and a['details'].get('stage')!='core_validation']
     counted = [a for a in rounds if not (a['kind']=='finish' and
                json.loads(a['details']['arguments']).get('summary')=='Decision budget exhausted')]
-    return {**result, 'case': case[0], 'memory': memory, 'feedback': feedback, 'rotation': rotation, 'task_id': task['id'],
+    return {**result, **repeated_operations(task_actions), 'case': case[0], 'memory': memory, 'feedback': feedback, 'rotation': rotation, 'task_id': task['id'],
         'base_state': state_id, 'final_state': final_state, 'seconds': elapsed, 'clone_seconds': snapshot_seconds,
         'duplicate_saves': sum(a['details']['result'].get('changed') is False for a in edits),
         'checks': sum(a['kind']=='tool' for a in task_actions), 'receipts': receipts, 'decisions': decisions,
