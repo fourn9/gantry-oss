@@ -5150,6 +5150,26 @@
           "minLength": 1,
           "type": "string"
         },
+        "measurement_capture": {
+          "additionalProperties": false,
+          "properties": {
+            "check_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            "plan_path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_path",
+            "check_id"
+          ],
+          "type": "object"
+        },
         "output_snapshot": {
           "minLength": 1,
           "type": "string"

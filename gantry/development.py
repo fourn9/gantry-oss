@@ -388,6 +388,9 @@ class DevelopmentMixin:
                  capture=a['capture'], unverified=a['unverified'], summary=a['summary'], hypothesis=a['hypothesis'],
                  rationale=a['rationale'], finished_at=self.clock(), changed_paths=changed, valid=valid,
                  engineering_verdict=verdict, reasons=reasons, logs_snapshot=a.get('logs_snapshot'))
+        if e['origin'] == 'delegated' and e.get('input_state'):
+            from .measurement_evidence import record_measurement
+            record_measurement(self, s, actor, effects, con, e, c, d, a.get('measurement_capture'))
         self._dev_save(s, effects, 'dev_executions', e)
         self._milestone(s, effects, notices, d, 'failure' if a['exit_code'] != 0 or reasons or verdict == 'fail' or (e['origin'] == 'delegated' and c['status'] == 'blocked') else 'submission',
                         a['summary'], [e['id'], a['output_snapshot']])
@@ -417,6 +420,9 @@ class DevelopmentMixin:
         require(c['version'] == a['version'], 'stale_basis', 'Contract changed')
         reasons = [r for r in self._dev_reasons(s, actor, d, c) if r not in {'budget_exhausted', 'resource_unavailable', 'conflict'}]
         if reasons: return {'reused': False, 'reasons': reasons}
+        from .measurement_evidence import recorded_measurement_recipe
+        if recorded_measurement_recipe(con, d['id'], c['recipe_hash']):
+            return {'reused': False, 'reasons': ['measurement_execution_required']}
         # Whole input snapshot is conservative: never infer undeclared equivalence.
         fields = ('input_snapshot', 'generation', 'recipe', 'recipe_hash', 'write_scope', 'expected_outputs', 'completion', 'dependencies', 'requirement_refs', 'input_state')
         for prior in s.get('dev_contracts', {}).values():

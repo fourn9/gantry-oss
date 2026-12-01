@@ -53,6 +53,18 @@ test('loading activity keeps the selected version and unsent conversation draft'
  assert.equal(panel.draft,'Keep this draft');assert.equal(panel.selection.state_id,'A1');
  assert.deepEqual(h.calls.at(-1),{name:'studio_work',args:{work_id:'A',state_id:'A1'}});
 });
+test('measurement changes notify the reviewer on the open historical revision',async()=>{
+ const h=setup();location.hash='#studio-work/A/A0';let token='first';
+ h.hook((name,args)=>{
+   if(name!=='studio_work')return;
+   if(args.activity_only)return {activity_token:'work',measurement_token:token};
+   const value=h.data('A');value.selected.state.id=args.state_id;return {...value,activity_token:'work',measurement_token:token};
+ });
+ await h.studio.render();await h.studio.checkUpdates();
+ assert.deepEqual(h.calls.at(-1).args,{work_id:'A',state_id:'A0',activity_only:true});
+ assert.equal(h.node('#studio-live-notice').hidden,true);
+ token='changed';await h.studio.checkUpdates();assert.equal(h.node('#studio-live-notice').hidden,false);
+});
 test('an activity refresh cannot restore a discussion closed while its reply is pending',async()=>{
  const h=setup();await h.studio.render();await h.click('conversation');h.type('Keep for later');
  const wait=deferred();h.hook(name=>name==='studio_work'?wait.promise:undefined);const loading=h.click('load-updates');

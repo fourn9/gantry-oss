@@ -39,7 +39,7 @@ def main(root):
             try:
                 if started >= spec['deadline']: reason = 'deadline'
                 else:
-                    proc = subprocess.Popen(spec['argv'], cwd=root/'workspace', env=spec['env'],
+                    proc = subprocess.Popen(spec['argv'], cwd=root/spec.get('measurement_workspace', 'workspace'), env=spec['env'],
                         stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
                     receipt.update(phase='running', pid=proc.pid); write(root/'receipt.json', receipt)
                     reason = 'completed'
@@ -60,6 +60,11 @@ def main(root):
                         except subprocess.TimeoutExpired:
                             os.killpg(proc.pid, signal.SIGKILL); proc.wait()
                     code = proc.returncode
+                    if 'measurement_workspace' in spec:
+                        # A child surviving its parent could keep changing a report.
+                        try: os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError: pass
+                        else: reason = 'descendants_after_parent_exit'
                 receipt.update(phase='finished', exit_code=code, reason=reason, finished_at=time.time())
                 write(root/'receipt.json',receipt)
 

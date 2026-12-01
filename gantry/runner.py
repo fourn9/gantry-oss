@@ -16,6 +16,8 @@ import threading
 import subprocess
 import time
 from .adapters import capture_saved_files, restore_files
+from . import runner_measurement
+from .physical_evidence import validate_measurement_recipe
 from .model import Fault, canonical, digest, require, uid
 
 
@@ -67,8 +69,8 @@ def process_env(recipe):
 
 
 def validate_recipe(recipe):
-    require(isinstance(recipe, dict) and set(recipe) <= {'argv', 'env', 'timeout_seconds', 'offline_grace_seconds'},
-            'invalid_input', 'Recipe supports argv/env/timeout_seconds/offline_grace_seconds only')
+    require(isinstance(recipe, dict) and set(recipe) <= {'argv', 'env', 'timeout_seconds', 'offline_grace_seconds', 'measurement'},
+            'invalid_input', 'Unsupported local recipe field')
     require(isinstance(recipe.get('argv'), list) and recipe['argv'] and
             all(isinstance(x, str) and x for x in recipe['argv']), 'invalid_input', 'Recipe argv required')
     require(isinstance(recipe.get('env', {}), dict) and
@@ -78,6 +80,8 @@ def validate_recipe(recipe):
     require(type(timeout) is int and 1 <= timeout <= 7200, 'invalid_input', 'Invalid recipe timeout (1–7200 seconds)')
     grace = recipe.get('offline_grace_seconds', 5)
     require(type(grace) is int and 1 <= grace <= 120, 'invalid_input', 'Offline grace must be 1–120 seconds')
+    if 'measurement' in recipe:
+        validate_measurement_recipe(recipe)
     return digest(recipe)
 
 
@@ -193,25 +197,49 @@ def _run_locked(client, contract_id, recipes, root, interval):
         require(e.get('continuation_allowed', True), 'stale_basis', 'Execution requirements changed; reassess before launch')
         require(e['status'] == 'running' and e['deadline'] > time.time_ns() // 1000000,
                 'execution_expired', 'Execution cancelled or expired before launch; reconcile without running')
-        j.update(phase='launched', job_id=uid('job'), missing=[], previous=fingerprint(workspace), outbox=[])
-        persist(root/'job.json', {'job_id':j['job_id'], 'argv':j['recipe']['argv'],
-            'env':process_env(j['recipe']), 'deadline':min(e['deadline']/1000, time.time()+j['timeout'])})
-        _lease(root,j)
-        persist(journal,j)  # Write intent before spawning. A crash here never silently relaunches.
-        with open(root/'supervisor.log','ab') as log:
-            supervisor = subprocess.Popen([sys.executable,str(Path(__file__).with_name('supervisor.py')),str(root)],
-                stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True,close_fds=True)
-            threading.Thread(target=supervisor.wait,daemon=True).start()
+        j.update(job_id=uid('job'), missing=[], previous=fingerprint(workspace), outbox=[])
+        if 'measurement' in j['recipe']:
+            manifest = client.call('restore_artifact', {'revision_id': e['input_snapshot'], 'metadata_only': True})
+            runner_measurement.prepare(root, j, manifest['manifest']['files'])
+        if j.get('measurement', {}).get('problems'):
+            for name in ('stdout.log', 'stderr.log'):
+                (root/name).touch()
+            j.update(phase='collecting', execution_status='failed', exit_code=-1)
+            persist(journal, j)
+        else:
+            j['phase'] = 'launched'
+            spec = {'job_id': j['job_id'], 'argv': j['recipe']['argv'], 'env': process_env(j['recipe']),
+                    'deadline': min(e['deadline']/1000, time.time()+j['timeout'])}
+            if 'measurement_workspace' in j:
+                spec['measurement_workspace'] = j['measurement_workspace']
+            persist(root/'job.json', spec)
+            _lease(root,j)
+            persist(journal,j)  # Write intent before spawning. A crash here never silently relaunches.
+            with open(root/'supervisor.log','ab') as log:
+                supervisor = subprocess.Popen([sys.executable,str(Path(__file__).with_name('supervisor.py')),str(root)],
+                    stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True,close_fds=True)
+                threading.Thread(target=supervisor.wait,daemon=True).start()
     if j['phase'] == 'launched':
         try: _follow_job(client,root,j,journal,interval)
         finally:
             if supervisor is not None and (root/'receipt.json').exists() and json.loads((root/'receipt.json').read_text())['phase']=='finished': supervisor.wait(timeout=3)
     if j['phase'] == 'collecting':
+        if 'measurement' in j and not j.get('measurement_collected'):
+            runner_measurement.collect(root, j)
+            persist(root/'measurement.json', j['measurement'])
+            if j['measurement']['problems']:
+                if j['execution_status'] == 'completed':
+                    j['execution_status'] = 'failed'
+                j['missing'].extend(j['measurement']['problems'])
+            j['measurement_collected'] = True
+            persist(journal, j)
         _drain_outbox(client,root,j,journal)
         snap, gaps = capture_tree(client, workspace, j['execution']['id'] + ':final', j['zone'])
         logfiles = {'recipe.json': base64.b64encode(canonical(j['recipe']).encode()).decode()}
         logfiles.update({name: base64.b64encode((root / name).read_bytes()[-1024*1024:]).decode()
                     for name in ('stdout.log', 'stderr.log')})
+        if 'measurement' in j:
+            logfiles['measurement.json'] = base64.b64encode(canonical(j['measurement']).encode()).decode()
         for name in ('receipt.json','transport.jsonl'):
             if (root/name).exists(): logfiles[name] = base64.b64encode((root/name).read_bytes()).decode()
         logs = client.call('capture_artifact', {'files': logfiles, 'zone': j['zone'],
@@ -223,6 +251,8 @@ def _run_locked(client, contract_id, recipes, root, interval):
                 'unverified': ['physical behavior beyond the declared completion check'],
                 'summary': 'External recipe finished; completion checked against fixed contract',
                 'hypothesis': j['contract']['hypothesis'], 'rationale': j['contract']['rationale']}
+        if 'measurement' in j:
+            args['measurement_capture'] = {k: j['measurement'][k] for k in ('plan_path', 'check_id')}
         j.update(phase='submitting', finish_args=args); persist(journal, j)
     result = client.call('finish_execution', j['finish_args'], j['execution']['id'] + ':finish')
     j.update(phase='done', result=result); persist(journal, j)
@@ -356,8 +386,12 @@ def tick(client, session_id, provider, recipes, journal_dir):
     for c in state['contracts']:
         if c['status'] == 'proposed':
             check = client.call('check_execution', {'contract_id': c['id']})
-            reuse = client.call('reuse_contract', {'contract_id': c['id'], 'version': c['version']})
-            if reuse['reused']: return {'mentor': suggested, 'reuse': reuse}
+            # A requested measurement needs its own instrument run and receipt.
+            # General work contracts retain their existing exact-state reuse.
+            recipe = recipes.get(c['recipe'])
+            if isinstance(recipe, dict) and 'measurement' not in recipe and validate_recipe(recipe) == c['recipe_hash']:
+                reuse = client.call('reuse_contract', {'contract_id': c['id'], 'version': c['version']})
+                if reuse['reused']: return {'mentor': suggested, 'reuse': reuse}
             if check['allowed']:
                 return {'mentor': suggested, 'execution': run_contract(client, c['id'], recipes, Path(journal_dir) / 'runs')}
     return {'mentor': suggested, 'execution': 'no_ready_contract'}

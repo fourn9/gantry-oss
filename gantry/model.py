@@ -55,7 +55,7 @@ DEVELOPMENT_TABLES += ("dev_states", "dev_changes", "dev_shares", "dev_evaluatio
 DEVELOPMENT_TABLES += ("product_projects", "product_integrations", "product_signals", "product_uploads",
                        "product_sessions", "product_notes", "product_workers")
 DEVELOPMENT_TABLES += ("automation_policies", "analysis_runs", "signal_assessments")
-DEVELOPMENT_TABLES += ("evidence_views", "validation_maps", "validation_plans")
+DEVELOPMENT_TABLES += ("runner_measurements", "evidence_views", "validation_maps", "validation_plans")
 DEVELOPMENT_TABLES += ("review_teams", "change_reviews", "review_heads", "review_responses", "review_lessons")
 DEVELOPMENT_TABLES += ("review_automation", "mentor_jobs")
 DEVELOPMENT_TABLES += ('agent_connections', 'connection_operations')

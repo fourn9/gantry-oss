@@ -126,12 +126,18 @@ class Store:
         require(hashlib.sha256(path.read_bytes()).hexdigest() == h, "integrity_error", "Corrupt blob", hash=h)
         return h
 
-    def read_blob(self, h):
+    def read_blob(self, h, *, expected_size=None):
         require(isinstance(h, str) and len(h) == 64 and all(c in "0123456789abcdef" for c in h),
                 "invalid_input", "Invalid blob hash")
         path = self.blobs / h
         require(path.is_file(), "artifact_missing", "Artifact is unavailable", hash=h)
-        raw = path.read_bytes()
+        with path.open('rb') as source:
+            if expected_size is None:
+                raw = source.read()
+            else:
+                raw = source.read(expected_size)
+                require(len(raw) == expected_size == os.fstat(source.fileno()).st_size,
+                        "integrity_error", "Artifact part size mismatch", hash=h)
         require(hashlib.sha256(raw).hexdigest() == h, "integrity_error", "Artifact hash mismatch", hash=h)
         return raw
 

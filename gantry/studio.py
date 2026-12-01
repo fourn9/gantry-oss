@@ -5,6 +5,8 @@ Studio never adopts or certifies a design. All writes use the same Core transact
 import copy
 from .contracts import register, S, I
 from .development import in_scope
+from .engineering_context import assess as engineering_assess
+from .measurement_evidence import measurement_plan
 from .model import Fault, require, uid, digest
 from .bot_handoff import BotHandoffMixin
 from .studio_library import StudioLibraryMixin
@@ -94,7 +96,18 @@ class StudioMixin(StudioLibraryMixin, BotHandoffMixin, StudioTeamMixin, StudioBo
                 ('evidence_views',ref)).fetchone())) for ref in sorted(state_ids)],
             'adoptions':[e for e in s['entries'].values() if e['type']=='design_document'
                 and e['data'].get('development_state') in state_ids]})
-        if a.get('activity_only'): return {'activity_token':activity}
+        # Work activity is shared across versions. Measurement availability and
+        # applicability can change for the open revision without a work event.
+        measured = con.execute("SELECT 1 FROM records WHERE collection='runner_measurements' "
+            "AND session_id=? LIMIT 1", (d['id'],)).fetchone() is not None
+        if a.get('activity_only'):
+            token = None
+            if measured:
+                manifest = self._manifest(s, state['snapshot'])
+                plan = measurement_plan(self, s, actor, con, state, manifest,
+                                        engineering_assess(state['context'], manifest))
+                token = digest(plan)
+            return {'activity_token':activity, 'measurement_token':token}
         project=s.get('product_sessions',{}).get(d['id'],{}).get('project_id')
         shares=[x for x in s.get('dev_shares',{}).values() if x['change_id']==c['id']]
         versions=[]
@@ -126,6 +139,7 @@ class StudioMixin(StudioLibraryMixin, BotHandoffMixin, StudioTeamMixin, StudioBo
             'versions':versions,'participants':participants,
             'threads':self._studio_threads(s,c['id'],sid),
             'discussion_index':discussions,'activity_token':activity,
+            'measurement_token':digest(selected['measurement_plan']) if measured else None,
             'can_update':permitted('studio_import_update') and permitted('studio_share_update') and ('admin' in actor['permissions'] or (actor['id'] in {c['assignee'],c['author']} and {'work','record'} <= set(actor['permissions']))) and c['sharing']!='integrated',
             'can_comment':permitted('studio_comment') and ('record' in actor['permissions'] or 'admin' in actor['permissions']),
             'bot_requests':requests,

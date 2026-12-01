@@ -19,6 +19,9 @@ export function createStudio({api,modal,toast,fail}){
   const handles=()=>['studio','studio-work','studio-inbox','studio-recent','studio-start','studio-crew'].includes(route()[0]||'studio');
   const a=view.action;
   const activity=createActivityMonitor({api,notice:text=>{const el=$('#studio-live-notice');if(el){el.hidden=!text;el.querySelector('span').textContent=text;}}});
+  function monitorWork(value){
+    activity.set('studio_work',{work_id:value.work.id,state_id:value.selected.state.id,activity_only:true},value);
+  }
   function reset(){library.reset();layout.leave();onboarding?.leave();crewSetup?.leave();activity.clear();viewEpoch++;artifactEpoch++;disposeMesh();cache.clear();drafts.clear();cameras.clear();overview=detail=undefined;recent=[];lastWork='';relatedPanel=false;conversation=null;threadDetail=null;draft='';mentions=[];}
   function disposeMesh(){if(mesh){if(mesh.camera)cameras.set(meshKey,mesh.camera());mesh.destroy();mesh=null;while(cameras.size>50)cameras.delete(cameras.keys().next().value);}}
   function chooseFile(path){node=componentForFile(project,path)||node;sidebar();$('#breadcrumb').innerHTML=view.projectHeader(project,node,'work',detail.selected.state.id);file=path;selectedPart=path;selectConversation(null);threadDetail=null;drawWork();}
@@ -64,7 +67,7 @@ export function createStudio({api,modal,toast,fail}){
         if(value.selected.state.id!==parts[4])value=await api('studio_work',{work_id:value.work.id,state_id:parts[4]});if(current!==viewEpoch||!handles())return;
       }
       if(lastWork!==value.work.id){conversation=null;threadDetail=null;draft='';mentions=[];tab='cad';compare=false;file='';selectedPart='';lastWork=value.work.id;relatedPanel=false;}
-      detail=value;activity.set('studio_work',{work_id:value.work.id,activity_only:true},value);project=overview.projects.find(p=>p.id===detail.work.project_id);node=directNode||null;if(value.selected.state.hierarchy)project={...project,hierarchy:value.selected.state.hierarchy};
+      detail=value;monitorWork(value);project=overview.projects.find(p=>p.id===detail.work.project_id);node=directNode||null;if(value.selected.state.hierarchy)project={...project,hierarchy:value.selected.state.hierarchy};
       recent=[detail.work,...recent.filter(w=>w.id!==detail.work.id)].slice(0,30);
       if(kind==='studio-work'&&parts[3]){const thread=value.threads.find(t=>t.id===parts[3]);threadDetail=null;if(thread){tab=thread.anchor.kind==='requirement'?'checks':thread.anchor.kind==='code'||codeFile(thread.anchor.path||'')?'code':'cad';file=thread.anchor.path||'';selectedPart=thread.anchor.part||'';selectConversation({anchor:thread.anchor,state_id:thread.state_id,thread_id:thread.id});}}
       if(conversation&&conversation.state_id!==value.selected.state.id&&!(kind==='studio-work'&&parts[3])){selectConversation(null);threadDetail=null;}
@@ -172,7 +175,7 @@ export function createStudio({api,modal,toast,fail}){
     if(!current())return;
     const old=conversation&&conversation.state_id!==sid?await api('studio_work',{work_id:wid,state_id:conversation.state_id}):null;
     if(!current())return;
-    remember();detail=value;threadDetail=old;activity.set('studio_work',{work_id:wid,activity_only:true},value);drawWork();
+    remember();detail=value;threadDetail=old;monitorWork(value);drawWork();
   }
   async function share(){
     const epoch=viewEpoch,wid=detail.work.id,selectedId=detail.selected.state.id;
@@ -252,7 +255,7 @@ export function createStudio({api,modal,toast,fail}){
       if(draft===body){draft='';mentions=[];}const fresh=await api('studio_work',{work_id:wid,state_id:target.state_id});
       if(!sameTarget())return;
       if(target.state_id===detail.selected.state.id)detail=fresh;else{threadDetail=fresh;detail={...detail,discussion_index:fresh.discussion_index,activity_token:fresh.activity_token};}
-      activity.set('studio_work',{work_id:wid,activity_only:true},fresh);
+      monitorWork(detail);
       conversation.thread_id=result.thread_id;remember();await drawWork();toast('Comment saved');
     }catch(err){if(sameTarget()&&$('#studio-comment-error'))$('#studio-comment-error').textContent=err.message;else fail(err);}finally{submit.disabled=false;}
   });

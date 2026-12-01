@@ -31,3 +31,25 @@ test('malformed generic plan action arrays do not break Checks',()=>{
  const d=detail();d.verification_plans={items:[{result:{input_state:'old',checks:'unexpected',missing:{length:1},assumptions:'text'}}]};
  assert.doesNotThrow(()=>checks(d));assert.match(checks(d),/Verification plans/);
 });
+
+test('reviewer sees scoped reusable values and exact changes that require a rerun',()=>{
+ const d=detail();
+ d.work.id='work1';d.versions=[{id:'old'},{id:'new'}];
+ d.selected.measurement_plan={target_state_id:'new',partial:false,items:[
+   {check_id:'travel',source_state_id:'old',applicability:'reusable',status:'pass',
+    comparisons:[{criterion:{metric:'length',unit:'mm'},observation:{value:19,unit:'mm'}}],
+    action:'Use saved CAD length.',inputs:{'travel.FCStd':'a'.repeat(64)},changes:[]},
+   {check_id:'command',source_state_id:'old',applicability:'rerun',status:'fail',
+    action:'Run the check again.',reasons:['inputs_changed'],changes:[{path:'<target>.py',before:'b'.repeat(64),after:'c'.repeat(64)}]}]};
+ const html=checks(d);
+ assert.match(html,/Reuse measurement/);assert.match(html,/Run again/);assert.match(html,/length.*19 mm/);
+ assert.match(html,/Source result: fail/);assert.match(html,/&lt;target&gt;\.py/);assert.doesNotMatch(html,/<target>/);
+ assert.match(html,/#studio-work\/work1\/old/);assert.match(html,/No formal evaluation/);
+ assert.match(html,/travel\.FCStd/);
+ d.selected.measurement_plan.target_state_id='elsewhere';assert.doesNotMatch(checks(d),/Reuse measurement/);
+});
+
+test('truncated measurement history stays visible even with no candidate result',()=>{
+ const d=detail();d.selected.measurement_plan={target_state_id:'new',items:[],partial:true};
+ assert.match(checks(d),/Partial measurement history/);
+});

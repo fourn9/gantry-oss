@@ -8,6 +8,7 @@ import difflib
 from .engineering_context import assess as engineering_assess
 from .studio_requirement_review import requirement_reviews
 from .incident import incident_report
+from .measurement_evidence import measurement_plan
 from . import requirement_traceability as trace
 from .development import in_scope
 from .model import require, uid, digest, identifier, Fault
@@ -121,7 +122,7 @@ class ContinuityMixin:
         engineering = engineering_assess(state['context'], manifest)
         return {**requirement_reviews(s, actor, con, state), **incident_report(s, state),
             'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
-            'diffs': diffs,
+            'diffs': diffs, 'measurement_plan': measurement_plan(self, s, actor, con, state, manifest, engineering),
             'engineering': engineering,
             'requirement_coverage': {**trace.assess(s, state['context'], engineering),
                                      **trace.work_links(s, state, con)},

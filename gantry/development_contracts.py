@@ -40,7 +40,11 @@ register('record_execution_step', {'execution_id': S, 'kind': {'enum': ['edit', 
     ['execution_id', 'kind', 'summary', 'capture', 'hypothesis', 'rationale'])
 register('finish_execution', {'execution_id': S, 'output_snapshot': S, 'exit_code': {'type': 'integer'},
     'capture': CAPTURE, 'unverified': A, 'summary': S, 'hypothesis': S, 'rationale': S,
-    'execution_status': {'enum': ['completed', 'failed', 'cancelled']}, 'logs_snapshot': S},
+    'execution_status': {'enum': ['completed', 'failed', 'cancelled']}, 'logs_snapshot': S,
+    'measurement_capture': {'type': 'object', 'properties': {
+        'plan_path': {'type':'string','minLength':1,'maxLength':512},
+        'check_id': {'type':'string','minLength':1,'maxLength':160}},
+        'required':['plan_path','check_id'], 'additionalProperties':False}},
     ['execution_id', 'output_snapshot', 'exit_code', 'capture', 'unverified', 'summary', 'hypothesis',
      'rationale', 'execution_status'])
 register('cancel_execution', {'execution_id': S, 'reason': S}, ['execution_id', 'reason'])

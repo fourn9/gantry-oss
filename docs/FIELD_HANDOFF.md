@@ -16,6 +16,8 @@ Use this workflow when one engineer receives a unit report and a colleague needs
 - `studio_record_requirement_review` accepts a work, shared state, pinned requirement revision, finding, disposition, exact source paths and hashes, and optional recipients (supply an empty `mentions` list for none). Work, Requirements and restored context show the latest 50 applicable findings and flag truncation. Earlier discussions remain on the original work. Informational reviews use existing session, recording and command permissions. A mention confers no access.
 - Existing ledgers need no migration. Cases without a unit report use the existing workflow. New cases retain evidence from the point of capture; historical reports can only establish facts their sources actually recorded.
 
+For instrumented work, [configure Runner measurement capture](RUNNER-MEASUREMENTS.md) so the next reviewer can see which measured inputs still apply.
+
 ## Try it locally
 
 The [two-engineer example](../examples/incident-handoff/README.md) provisions a disposable workspace and reproduces a failed command-limit check. The optional FreeCAD step saves and reopens native geometry. Physical testing, installed CAD extensions and dependencies outside the captured files require their respective environments.
