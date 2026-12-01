@@ -298,7 +298,7 @@ def run(f, model, home, case, state_id, past, mid, memory, feedback, rotation, s
                                                       {READ: reuse['read'], CHECK_ACTION: reuse['check']})
                     else:
                         choice = choose_focused(model.choose,prompt,alternatives,labels,{'focus_actions':['offered']})
-                elif guide.get('reuse'):
+                elif guide and guide.get('reuse'):
                     reuse = guide['reuse']
                     choice = choose_with_receipts(model.choose, prompt, options, kinds, guide,
                                                   {READ:reuse['read'], CHECK_ACTION:reuse['check']}, writes)
