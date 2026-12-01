@@ -32,6 +32,8 @@ Among the 59 pairs accepted by both arms, median elapsed task time by arm was 2.
 
 [Per-trial metrics for all three development rounds](evidence/worker-literal-validation.csv). Select the `ae97731` commit prefix for the 192 final trials. `routed` denotes the previous policy and `bound` the new policy.
 
+See the [subsequent receipt-reuse comparison](WORKER_RECEIPT_REUSE_VALIDATION.md) for the two budget-exhausted submissions.
+
 ## Reproduction
 
 From a source checkout, use an environment with the OS sandbox and the two pinned local MLX model directories documented in [the previous comparison](WORKER_CONSULTATION_VALIDATION.md). Use fresh private output directories outside the checkout. Run the cohorts and models sequentially.
