@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const data=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 const helper=data(await readFile(new URL('../gantry/web/ui.js',import.meta.url),'utf8'));
-const source=(await readFile(new URL('../gantry/web/views.js',import.meta.url),'utf8')).replace('./ui.js',helper);
+const source=(await readFile(new URL('../gantry/web/views.js',import.meta.url),'utf8')).replace('./ui.js',helper).replace('./studio_incident.js',new URL('../gantry/web/studio_incident.js',import.meta.url).href);
 const {requirementCoverage}=await import(data(source));
 test('unknown legacy coverage never shown as achieved',()=>{
  const html=requirementCoverage({items:[],unlinked_requirements:['<script>x</script>']});

@@ -107,11 +107,19 @@ class StudioMixin(StudioLibraryMixin, BotHandoffMixin, StudioTeamMixin, StudioBo
         participants=self._studio_participants(s,actor,d,state)
         source=self._dev_artifact(s,state['snapshot'])['data'].get('source') or {}
         permitted=lambda command: 'allowed_commands' not in actor or command in actor['allowed_commands']
+        selected=self.cmd_get_development_state(s,actor,{'state_id':sid},fx,n,con)
+        # Each shared checkpoint belongs to its originating change. Its successor work may use it as a baseline.
+        work_reviews=[r for r in selected['requirement_reviews'] if r['work_id']==c['id']]
         return {'work':{**self._studio_summary(s,c,project,task),'write_scope':c['write_scope'],'dependencies':c['dependencies']},
             'source':{k:source[k] for k in ('repository','commit') if isinstance(source.get(k),str)},
             'activity':[{'id':x['id'],'status':x['status']} for x in s.get('dev_executions',{}).values()
                 if x.get('input_state')==sid and x['status'] in ('running','waiting')],
-            'selected':self.cmd_get_development_state(s,actor,{'state_id':sid},fx,n,con),
+            'selected':selected,
+            'requirement_reviews':work_reviews,
+            'requirement_reviews_truncated':selected['requirement_reviews_truncated'] and bool(work_reviews),
+            'can_record_requirement_review': bool({'record','admin'} & set(actor['permissions']))
+                and permitted('studio_record_requirement_review') and bool(state['context'].get('requirement_refs'))
+                and any(x['state_id']==sid for x in shares),
             'design_assessment':self.cmd_get_design_assessment(s,actor,
                 {'baseline_state_id':c['base_state'],'state_id':sid},fx,n,con),
             'verification_plans':self._studio_verification_plans(s,actor,task,con),

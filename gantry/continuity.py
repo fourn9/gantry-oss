@@ -6,6 +6,8 @@ contains a complete saved-file composition, not a mutable workspace pointer.
 import copy
 import difflib
 from .engineering_context import assess as engineering_assess
+from .studio_requirement_review import requirement_reviews
+from .incident import incident_report
 from . import requirement_traceability as trace
 from .development import in_scope
 from .model import require, uid, digest, identifier, Fault
@@ -34,14 +36,18 @@ class ContinuityMixin:
                       if left.get(p, {}).get('hash') != right.get(p, {}).get('hash'))
 
     def _save_state(self, s, effects, notices, d, snapshot, parents, hierarchy, context,
-                    summary, capture, unfinished, work_status='working', **extra):
+                    summary, capture, unfinished, work_status='working', *, initial_incident=None, **extra):
         manifest = self._manifest(s, snapshot)
+        incident = s.get('product_sessions', {}).get(d['id'], {}).get('incident') or initial_incident
         from .engineering_context import assess
         trace.assess(s, context, assess(context, manifest))  # Allow failed/unverified, reject invalid links.
         state = dict(id=uid('devstate'), session_id=d['id'], snapshot=snapshot,
             parents=parents, hierarchy=copy.deepcopy(hierarchy), context=copy.deepcopy(context),
             summary=summary, capture=copy.deepcopy(capture), unfinished=unfinished,
             work_status=work_status, created_at=self.clock(), **extra)
+        if incident:
+            # Keep server-proven provenance outside the customer's free-form environment.
+            state['incident'] = copy.deepcopy(incident)
         # Component versions are immutable content combinations, including deletions.
         state['components'] = {node['id']: {'version': digest({p: info['hash'] for p, info in manifest.items()
             if in_scope(p, node['paths'])}), 'files': [p for p in sorted(manifest) if in_scope(p, node['paths'])],
@@ -113,7 +119,8 @@ class ContinuityMixin:
             if 'text' not in diff: diff['preview'] = 'binary_or_size_limit; restore saved files for inspection'
             diffs.append(diff)
         engineering = engineering_assess(state['context'], manifest)
-        return {'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
+        return {**requirement_reviews(s, actor, con, state), **incident_report(s, state),
+            'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
             'diffs': diffs,
             'engineering': engineering,
             'requirement_coverage': {**trace.assess(s, state['context'], engineering),

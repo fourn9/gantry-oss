@@ -4,6 +4,8 @@ from unittest.mock import patch
 from gantry import manifest_store
 import test_studio as fixtures
 import test_requirement_traceability as requirements
+import test_membership as members
+from gantry.model import digest
 
 
 class LibraryTests(unittest.TestCase):
@@ -66,6 +68,69 @@ class LibraryTests(unittest.TestCase):
         self.requirement(ref['revision_id'])
         page = self.call('studio_library', {'project_id':p['id'],'state_id':st['id'],'section':'requirements'})
         self.assertEqual(page['items'][0]['status'], 'needs_review')
+
+    def test_discipline_review_follows_shared_bytes_into_the_handoff(self):
+        project, state, work, ref = self.linked()
+        target = {'work_id': work['id'], 'state_id': state['id']}
+        hashes = self.call('get_development_state', {'state_id': state['id']})['manifest']
+        sources = [{'role': role, 'path': path, 'hash': hashes[path]['hash']}
+                   for path, role in [('input.txt', 'control'), ('notes.md', 'design')]]
+        args = {**target, **ref, 'disposition': 'discrepancy', 'sources': sources,
+                'finding': 'The drawing and controller specify different travel.', 'mentions': ['admin']}
+        record = lambda a: self.call('studio_record_requirement_review', a)
+        self.fault('invalid_state', lambda: record(args))
+        shared = self.call('studio_share_update', {**target, 'version': work['version'], 'note': 'Compare travel'})
+        self.fault('invalid_input', lambda: record({**args, 'sources': [sources[0], sources[0]]}))
+        self.fault('invalid_input', lambda: record({**args, 'sources': [sources[0], {**sources[1], 'hash':'0'*64}]}))
+        self.fault('invalid_input', lambda: record({**args, 'revision_id': 'wrong-revision'}))
+        posted = self.call('studio_record_requirement_review', args, 'shared-review')
+        self.assertEqual(posted, self.call('studio_record_requirement_review', args, 'shared-review'))
+        review = posted['review']
+        self.assertEqual(review['sources'], sources)
+        self.assertEqual(review['finding'], args['finding'])
+        self.assertEqual(review['id'], posted['message']['id'])
+        self.assertEqual(self.call('studio_inbox', {})['items'][0]['message_id'], review['id'])
+        view = self.call('studio_work', target)
+        self.assertEqual(view['requirement_reviews'], [review])
+        self.assertTrue(view['can_record_requirement_review'])
+        anchor = {'kind': 'requirement', **ref}
+        related = self.call('studio_related', {'project_id':project['id'],'state_id':state['id'],'anchor':anchor})
+        self.assertEqual(related['requirement_reviews'], [review])
+        self.assertEqual(view['selected']['requirement_coverage']['items'][0]['status'], 'unverified')
+        self.assertEqual(view['selected']['adoptions'], [])
+        detail = self.call('get_development_state', {'state_id':state['id']})
+        self.assertEqual(detail['requirement_reviews'], [review])
+        new = self.checkpoint(shared['change'], {'input.txt':'new','notes.md':'notes'})
+        self.assertEqual(self.call('studio_work', {'work_id':work['id'],'state_id':new['state']['id']})['requirement_reviews'], [])
+        self.assertTrue(self.call('replay')['matched'])
+
+    def test_review_respects_role_and_session_membership(self):
+        _, state, work, ref = self.linked()
+        target = {'work_id': work['id'], 'state_id': state['id']}
+        self.call('studio_share_update', {**target, 'version': work['version'], 'note': 'Ready for review'})
+        files = self.call('get_development_state', {'state_id': state['id']})['manifest']
+        args = {**target, **ref, 'finding': 'Check units across these inputs.', 'disposition': 'discrepancy',
+                'sources': [{'role': 'other', 'path': p, 'hash': f['hash']} for p, f in files.items()],
+                'mentions': []}
+        def credential(role, name, participant):
+            token, request = members.MemberTests.request(self, role)
+            request['member_id'] = name
+            session = self.detail()['session']
+            self.call('grant_workspace_member', {'request':request, 'fingerprint':digest(request),
+                      'sessions':[{'session_id': session['id'],'version': session['version']}] if participant else [],
+                      'reason':'Scoped handoff'})
+            return token
+        outsider = credential('contributor', 'outside', False)
+        reader = credential('reader', 'observer', True)
+        agent = credential('agent-developer', 'collaborator', True)
+        for token in (reader, outsider):
+            self.fault('unauthorized', lambda: self.service.call(token,'studio_record_requirement_review',args,'review'))
+        self.assertFalse(self.service.call(reader, 'studio_work', target)['can_record_requirement_review'])
+        self.fault('unauthorized', lambda: self.service.call(agent, 'studio_record_requirement_review',
+                   {**args,'mentions':['outside']}, 'bad-recipient'))
+        posted = self.service.call(agent, 'studio_record_requirement_review', args, 'review')
+        self.assertEqual(posted['review']['author'], 'collaborator')
+        self.assertEqual(len(self.service.call(reader, 'studio_work', target)['requirement_reviews']), 1)
 
     def test_parent_related_records_include_child_component_files(self):
         self.initialize = lambda:self.call('initialize_continuity', {

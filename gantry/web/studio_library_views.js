@@ -1,3 +1,4 @@
+import {reviewHistory} from './studio_incident.js';
 import {esc as e,short,time} from './ui.js';
 import {libraryURL} from './studio_model.js';
 import {hint,link,workList} from './studio_views.js';
@@ -16,7 +17,7 @@ export function requirementDetail(r){
 }
 export function related(data,pid){
  const sid=data.state.id;
- return `<div class="library-related"><h2>Requirements</h2>${data.requirements.map(r=>link(libraryURL(pid,'','requirements',sid,{kind:'requirement',requirement_id:r.requirement_id,revision_id:r.revision_id}),`<strong>${e(r.description||r.requirement_id)}</strong><small>${e(requirementLabel(r.status))}</small>`,'library-relation')).join('')||'<p class="studio-small">Not linked to a requirement.</p>'}<h2>Files used by checks</h2>${data.files.map(f=>link(libraryURL(pid,'','files',sid,{kind:'file',path:f.path,hash:f.hash}),`${e(f.path)}<small>${e(short(f.hash))}</small>`,'library-relation')).join('')||'<p class="studio-small">No file-to-check links recorded.</p>'}${data.files_truncated?'<p>First 100 files shown. Browse Files for the full state.</p>':''}<h2>Related work</h2>${workList(data.works,'No linked work on this page.')}${data.next?action('more-related','Load more work',data.next):''}<p class="studio-small">${e(data.relation_basis)}</p></div>`;
+ return `<div class="library-related">${reviewHistory(data.requirement_reviews,pid,sid,data.requirement_reviews_truncated)}<h2>Requirements</h2>${data.requirements.map(r=>link(libraryURL(pid,'','requirements',sid,{kind:'requirement',requirement_id:r.requirement_id,revision_id:r.revision_id}),`<strong>${e(r.description||r.requirement_id)}</strong><small>${e(requirementLabel(r.status))}</small>`,'library-relation')).join('')||'<p class="studio-small">Not linked to a requirement.</p>'}<h2>Files used by checks</h2>${data.files.map(f=>link(libraryURL(pid,'','files',sid,{kind:'file',path:f.path,hash:f.hash}),`${e(f.path)}<small>${e(short(f.hash))}</small>`,'library-relation')).join('')||'<p class="studio-small">No file-to-check links recorded.</p>'}${data.files_truncated?'<p>First 100 files shown. Browse Files for the full state.</p>':''}<h2>Related work</h2>${workList(data.works,'No linked work on this page.')}${data.next?action('more-related','Load more work',data.next):''}<p class="studio-small">${e(data.relation_basis)}</p></div>`;
 }
 export function history(data){return `<div class="library-history">${data.items.map(s=>action('select-state',`<strong>${e(s.summary)}</strong><small>${e(time(s.created_at))} · ${e(short(s.id))} · ${e(s.sharing)}</small>`,s.id,'class="library-relation"')).join('')}${data.next?action('more-history','Load more states',data.next):''}</div>`;}
 

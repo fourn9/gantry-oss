@@ -1,6 +1,7 @@
 """Version-anchored conversations and personal mention inbox, not outbound messaging."""
 from .contracts import register, S
 from .model import require, uid, Fault
+from .studio_requirement_review import RequirementReviewMixin
 
 from .studio_targets import ANCHOR
 register('studio_comment', {'work_id':S,'project_id':S,'state_id':S,'anchor':ANCHOR,'thread_id':S,
@@ -10,7 +11,7 @@ register('studio_inbox', {'after':S,'limit':{'type':'integer','minimum':1,'maxim
 register('studio_acknowledge', {'notification_id':S}, ['notification_id'])
 
 
-class StudioDiscussionMixin:
+class StudioDiscussionMixin(RequirementReviewMixin):
     def _studio_threads(self,s,wid,sid):
         threads=[dict(t) for t in s.get('studio_threads',{}).values() if t['work_id']==wid and t['state_id']==sid]
         messages={t['id']:[] for t in threads}
@@ -39,6 +40,9 @@ class StudioDiscussionMixin:
         return sorted(result,key=lambda t:t['id'])
 
     def cmd_studio_comment(self,s,actor,a,fx,n,con):
+        return self._studio_record_comment(s,actor,a,fx,n,con)
+
+    def _studio_record_comment(self,s,actor,a,fx,n,con,review=None):
         self.allowed(actor,'record')
         c,d,state,pid=self._studio_target(s,actor,a)
         wid=c['id'] if c else None; anchor=a['anchor']
@@ -62,6 +66,8 @@ class StudioDiscussionMixin:
                 self._dev_save(s,fx,'studio_threads',t)
         m=dict(id=uid('message'),session_id=d['id'],subject_id=t['id'],thread_id=t['id'],body=a['body'],
             mentions=sorted(recipients),author=actor['id'],at=self.clock(),created_seq=s['seq']+1,state_id=state['id'])
+        if review is not None:
+            m['requirement_review']=review
         self._dev_save(s,fx,'studio_messages',m)
         for recipient in recipients:
             item=dict(id=uid('mention'),session_id=d['id'],subject_id=recipient,work_id=wid,project_id=t.get('project_id'),state_id=state['id'],
