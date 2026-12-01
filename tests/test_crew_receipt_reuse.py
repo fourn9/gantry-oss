@@ -74,13 +74,15 @@ class ReceiptReuseTests(unittest.TestCase):
         def choose(prompt, options):
             menus.append(options)
             return options[-1]
-        self.assertEqual(choose_with_receipts(choose, '', ['submit', 'check', 'block'], 'submit',
+        kinds = {'submit':'finish', 'check':'tool', 'block':'other'}
+        guide = {'focus_actions':['finish']}
+        self.assertEqual(choose_with_receipts(choose, '', ['submit', 'check', 'block'], kinds, guide,
                                              {'check': 'passed receipt'}), 'check')
         self.assertIn('block', menus[1])
         self.assertNotIn('check', menus[1])
         self.assertEqual(menus[-1], ['check'])
         menus.clear()
-        choose_with_receipts(choose, '', ['submit', 'check', 'block'], 'submit', {'check': None})
+        choose_with_receipts(choose, '', ['submit', 'check', 'block'], kinds, guide, {'check': None})
         self.assertIn('check', menus[-1])
 
     def test_new_answer_needs_new_receipts_even_when_the_scalar_is_equal(self):

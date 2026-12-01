@@ -294,10 +294,14 @@ def run(f, model, home, case, state_id, past, mid, memory, feedback, rotation, s
                                    '. Reuse current receipts or explicitly request another measurement. '+
                                    'Current register read: '+('recorded' if reuse['read'] else 'not recorded')+
                                    '. Current passing release check: '+('recorded' if reuse['check'] else 'not recorded')+'.')
-                        choice = choose_with_receipts(model.choose, prompt, alternatives, suggested,
+                        choice = choose_with_receipts(model.choose, prompt, alternatives, labels, {'focus_actions':['offered']},
                                                       {READ: reuse['read'], CHECK_ACTION: reuse['check']})
                     else:
                         choice = choose_focused(model.choose,prompt,alternatives,labels,{'focus_actions':['offered']})
+                elif guide.get('reuse'):
+                    reuse = guide['reuse']
+                    choice = choose_with_receipts(model.choose, prompt, options, kinds, guide,
+                                                  {READ:reuse['read'], CHECK_ACTION:reuse['check']}, writes)
                 else:
                     choice = choose_focused(model.choose, prompt, options, kinds, guide, writes)
             log.append({'choice': choice, 'source': 'fixture' if smoke or primed else 'model', 'decision_seconds': time.perf_counter()-stamp,

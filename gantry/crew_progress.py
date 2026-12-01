@@ -211,19 +211,17 @@ def choose_focused(choose, prompt, options, kinds, guide, candidate_write_hashes
     return choose(prompt, options) if choice == escape else choice
 
 
-def choose_with_receipts(choose, prompt, options, preferred, repeat_receipts):
+def choose_with_receipts(choose, prompt, options, kinds, guide, repeat_receipts, candidate_write_hashes=None):
     """Offer an explicit recheck when the same operation already has a current receipt."""
     covered = [option for option in options if repeat_receipts.get(option)]
-    focus = {option: ('preferred' if option == preferred else 'other') for option in options}
     if not covered:
-        return choose_focused(choose, prompt, options, focus, {'focus_actions': ['preferred']})
+        return choose_focused(choose, prompt, options, kinds, guide, candidate_write_hashes)
     reopen = 'Reinspect or rerun a completed step'
     ordinary = [option for option in options if option not in covered]
     if not ordinary or reopen in options:
         return choose(prompt, options)
     ordinary.append(reopen)
-    focus[reopen] = 'other'
-    decision = choose_focused(choose, prompt, ordinary, focus, {'focus_actions': ['preferred']})
+    decision = choose_focused(choose, prompt, ordinary, {**kinds, reopen: 'recheck'}, guide, candidate_write_hashes)
     if decision == reopen:
         return choose(prompt + '\nChoose the completed step you need to repeat.', covered)
     return decision

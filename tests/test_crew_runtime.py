@@ -38,6 +38,66 @@ class CrewRuntimeTests(CrewCoordinationTests):
         self.assertEqual(observed[2]['last_result']['error'], 'evidence_required')
         self.assertEqual(result['task']['status'], 'blocked')
 
+    def test_reuse_rechecks_after_a_peer_update_and_a_new_checkpoint(self):
+        from gantry.project_sandbox import backend, runtime_roots
+        if backend() == 'unavailable':
+            self.skipTest('OS sandbox unavailable')
+        source = {'path': 'control.txt', 'pointer': '/design'}
+        guide = {'candidate': 'mechanical.txt', 'source': source, 'check_tool': 'check',
+                 'consultation_policy': {'peer': 'control', 'sources': [source, {**source, 'pointer': '/integration'}],
+                                         'allowed_values': ['north'], 'literal_source': source}}
+        self.enable_loop('designer', evidence_guide=guide, sandbox=backend(), tool_runtime=runtime_roots(),
+                         local_tools={'check': {'argv': [str(Path(sys.executable).resolve()), '-c',
+                                     "from pathlib import Path; assert Path('mechanical.txt').read_text() == 'north'"],
+                                               'timeout_seconds': 10}})
+        snapshot = self.artifact({'mechanical.txt': 'north', 'control.txt': '{"design":"north","integration":"north"}'})
+        change = self.owner.call('begin_change', {'state_id': self.base['id'], 'title': 'Direction',
+            'purpose': 'Pin both sources', 'dependencies': [], 'write_scope': ['mechanical.txt','control.txt'], 'assignee':'admin'})
+        checkpoint = {'snapshot':snapshot, 'summary':'Updated fixture evidence', 'rationale':'Check current review',
+                      'unfinished':['Release check'], 'capture':{'scope':'Fixture files', 'missing':[]}}
+        saved = self.owner.call('checkpoint_change', {**checkpoint, 'change_id':change['id'],
+                                'version':change['version'], 'work_status':'working'})
+        task = self.task('designer', state_id=saved['state']['id'])
+        client = self.clients['designer']
+        original = client.call
+        bases = []
+        def after_check(operation, args=None, key=None):
+            result = original(operation, args, key)
+            if operation != 'record_bot_action' or args['kind'] != 'tool':
+                return result
+            details = args['details']
+            self.assertEqual(details['result'].get('exit_code'), 0, details['result'])
+            bases.append(details['evidence_basis'])
+            if len(bases) > 2:
+                return result
+            ref = {k:args[k] for k in ('task_id', 'fence')}
+            view = original('get_bot_task', {'task_id':task['id']})
+            guard = {'state_id':view['development']['state']['id'], 'discussion_version':view['task']['discussion_version']}
+            if len(bases) == 1:
+                self.clients['control'].call('send_bot_message', {'task_id':task['id'], 'from_bot_id':'control',
+                    'kind':'report','blocking':False,'body':'Fixture evidence updated','evidence':[guard['state_id']]})
+            else:
+                update = original('checkpoint_bot_task', {**ref, **checkpoint})
+                self.assertNotEqual(update['state']['id'], guard['state_id'])
+            report = {k:v for k,v in self.answer().items() if k != 'edits'}
+            self.fault('stale_basis', lambda: original('finish_bot_task', {**ref, 'reviewed_state':guard, 'report':report}))
+            return result
+        def infer(ctx, schema, directory):
+            reuse = ctx['evidence_guide']['reuse']
+            self.assertNotIn(reuse['basis'], bases)
+            if not reuse['read']:
+                return self.action('inspect_json', source)
+            self.assertIsNone(reuse['check'])
+            fields = {k:self.answer()[k] for k in ('summary','rationale','unverified')}
+            return self.action('tool', {'name':'check','submit_on_pass':fields})
+        from unittest.mock import patch
+        with patch.object(client, 'call', after_check), self.worker('designer', infer) as worker:
+            result = worker.tick()[0]
+        self.assertEqual(result['task']['status'], 'completed')
+        self.assertEqual(len(set(bases)), 3)
+        view = original('get_bot_task', {'task_id':task['id']})
+        self.assertEqual(sum(a['kind']=='inspect_json' for a in view['actions']), 3)
+
     def test_model_revises_after_actual_tool_failure(self):
         from gantry.project_sandbox import backend, runtime_roots
         if backend() == 'unavailable': self.skipTest('OS sandbox unavailable')
