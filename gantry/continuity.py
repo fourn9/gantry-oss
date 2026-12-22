@@ -46,6 +46,16 @@ class ContinuityMixin:
             parents=parents, hierarchy=copy.deepcopy(hierarchy), context=copy.deepcopy(context),
             summary=summary, capture=copy.deepcopy(capture), unfinished=unfinished,
             work_status=work_status, created_at=self.clock(), **extra)
+        selected = {s['dev_states'][key].get('source_bundle') for key in parents}
+        selected.discard(None)
+        if snapshot in s.get('tool_bundles',{}):
+            selected.add(snapshot)
+        if selected:
+            require(len(selected)==1,'stale_basis','Start a fresh session to change the external input selection')
+            state['source_bundle'] = selected.pop()
+            project = s.get('product_sessions',{}).get(d['id'],{}).get('project_id')
+            require(not project or s['tool_bundles'][state['source_bundle']]['project_id']==project,
+                    'scope_denied','Working inputs belong to a different project')
         if incident:
             # Keep server-proven provenance outside the customer's free-form environment.
             state['incident'] = copy.deepcopy(incident)
@@ -124,6 +134,7 @@ class ContinuityMixin:
             diffs.append(diff)
         engineering = engineering_assess(state['context'], manifest)
         return {**requirement_reviews(s, actor, con, state), **incident_report(s, state),
+            'tool_inputs':self._tool_selection(s,state),
             'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
             'diffs': diffs, 'measurement_plan': measurement_plan(self, s, actor, con, state, manifest, engineering),
             'engineering': engineering,
@@ -272,6 +283,7 @@ class ContinuityMixin:
 
     def cmd_select_development_state(self, s, actor, a, fx, n, con):
         state = self._continuity_state(s, actor, a['state_id'])
+        require(not self._tool_blocked(s,state),'stale_basis','Refresh tool inputs before selection')
         d = self._dev_session(s, actor, state['session_id'])
         # Reuse v0.11 generation invalidation and execution policy version checks.
         result = self.cmd_advance_development(s, actor, {'session_id': d['id'], 'version': a['version'],
@@ -282,6 +294,7 @@ class ContinuityMixin:
 
     def cmd_propose_state_adoption(self, s, actor, a, fx, n, con):
         state = self._continuity_state(s, actor, a['state_id'])
+        require(not self._tool_blocked(s,state),'stale_basis','Refresh tool inputs before adoption')
         d = self._dev_session(s, actor, state['session_id'])
         eid = 'continuity:' + d['id']; prior = s['entries'].get(eid)
         return self.cmd_propose(s, actor, {'title': 'Adopt development state: ' + state['summary'],

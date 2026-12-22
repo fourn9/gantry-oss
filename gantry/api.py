@@ -31,6 +31,9 @@ class _Surface(Client):
     def observation(self, project_id, observation_id):
         return self.call('get_production_observation',dict(project_id=project_id,observation_id=observation_id))
 
+    def tool_inputs(self, project_id, snapshot):
+        return self.call('get_tool_inputs',dict(project_id=project_id,snapshot=snapshot))
+
     def context(self, state_id, *, baseline_state_id=None):
         args = {'state_id':state_id}
         if baseline_state_id:
@@ -87,6 +90,11 @@ class PlatformClient(_Surface):
 
     def events(self, project_id, *, after=0, limit=50):
         return self.call('project_events',dict(project_id=project_id,after=after,limit=limit))
+
+    def compose(self, project_id, mounts, *, freshness, summary, key):
+        inputs = [dict(mount=k,revision_id=v) for k,v in sorted(mounts.items())]
+        return self.call('compose_tool_inputs',dict(project_id=project_id,inputs=inputs,
+                         freshness=freshness,summary=summary),key)
 
     def consume(self, project_id, cursor_file, handler, *, limit=50):
         """One bounded page, at least once. Deduplicate side effects by event ID."""

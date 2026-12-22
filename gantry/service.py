@@ -79,7 +79,8 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
     READS |= {'get_production_policy', 'get_station_work', 'get_production_unit', 'production_timeline'}
     READS |= {'get_unit_investigation','find_production_units','preview_unit_rework','get_unit_action'}
     READS.add('get_process_change')
-    READS |= {'get_production_observation','describe_api','get_engineering_context','project_events','get_tool_revision'}
+    READS |= {'get_production_observation','describe_api','get_engineering_context','project_events','get_tool_revision',
+              'get_tool_inputs'}
     READS |= {'connection_context', 'inspect_connection', 'connection_review'}
     READS |= {'get_team_proposal', 'get_bot_context', 'list_bot_memories', 'list_team_messages', 'connection_team_read'}
 
@@ -376,6 +377,10 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
 
     def _status(self, s, p):
         if p["status"] in {"draft", "committed", "withdrawn"}: return p["status"]
+        for entry in p["changes"]:
+            ref = entry.get('data',{}).get('development_state') if entry.get('type')=='design_document' else None
+            if isinstance(ref,str) and self._tool_blocked(s,s.get('dev_states',{}).get(ref,{})):
+                return "stale"
         current = impact(s, p["changes"])
         if current != p["impact"]: return "stale"
         targets = {e["id"] for e in p["changes"]}

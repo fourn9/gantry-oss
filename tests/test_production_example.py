@@ -15,6 +15,8 @@ class Demo(unittest.TestCase):
         self.assertEqual(result['regression'],'pass')
         self.assertEqual(result['baseline_regression'],'fail')
         self.assertEqual(result['runner'],'test-runner')
+        self.assertEqual(result['input_versions'],{'mechanical':'m12','electrical':'e3','software':'r1'})
+        self.assertTrue(result['inputs_current'])
         self.assertFalse(result['deployed_by_gantry'])
         self.assertEqual(result['after']['observed_units'],3)
         self.assertEqual(result['after']['unknown_units'],1)

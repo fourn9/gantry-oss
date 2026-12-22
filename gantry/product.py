@@ -269,6 +269,8 @@ class ProductMixin:
             base = self._continuity_state(s, actor, base_id) if base_id else None
         snapshot = a.get('snapshot') or (base or {}).get('snapshot')
         require(snapshot, 'baseline_missing', 'Upload a starting bundle or select a saved development state')
+        selection = self._project_selection(s,p,base or {'snapshot':snapshot})
+        require(not selection or not selection['blocked'],'stale_basis','Refresh tool inputs before starting')
         artifact = self._dev_artifact(s, snapshot)
         require(artifact['zone'] == p['zone'], 'invalid_input', 'Baseline zone must match project')
         missing = list((base or {}).get('capture', {}).get('missing', artifact['data'].get('missing_dependencies', [])))
@@ -310,6 +312,7 @@ class ProductMixin:
         self._dev_human(actor); p = self._project(s, actor, a['project_id'])
         d = self._dev_session(s, actor, a['session_id'])
         require(d['zone'] == p['zone'], 'invalid_input', 'Session zone must match project')
+        self._project_selection(s,p,s.get('dev_states',{}).get(d.get('active_state')) or d)
         old = s.get('product_sessions', {}).get(d['id'])
         require(not old or old['project_id'] == p['id'], 'conflict', 'Session already linked to another project')
         link = old or dict(id=d['id'], project_id=p['id'], goal=d['title'], outcome='open', version=1, created_at=self.clock())

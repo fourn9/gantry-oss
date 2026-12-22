@@ -2463,6 +2463,68 @@
       "type": "object"
     }
   },
+  "compose_tool_inputs": {
+    "description": "Compose saved project sources under distinct directories. Choose latest-import checking or pinned history.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "freshness": {
+          "enum": [
+            "require_latest",
+            "pinned"
+          ]
+        },
+        "inputs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "mount": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision_id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "mount",
+              "revision_id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "summary": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "inputs",
+        "summary",
+        "freshness"
+      ],
+      "type": "object"
+    }
+  },
   "configure_automation": {
     "description": "configure automation",
     "schema": {
@@ -6261,6 +6323,35 @@
       },
       "required": [
         "proposal_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_tool_inputs": {
+    "description": "Inspect the original source selection and compare it with the latest revisions imported here.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "snapshot": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "snapshot"
       ],
       "type": "object"
     }

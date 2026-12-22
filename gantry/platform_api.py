@@ -3,10 +3,11 @@ from .contracts import CONTRACTS
 from .interfaces import SURFACES
 from .model import digest, identifier, require
 from .production_records import page, safe_payload
+from .tool_inputs import ToolInputsMixin
 
 # Do not forward payload contents, free text, secrets, execution leases, or paths.
 PROJECT_RECORDS = {'product_projects','product_integrations','product_signals','product_sessions',
-                   'product_uploads','tool_revisions','production_activity'}
+                   'product_uploads','tool_revisions','tool_bundles','production_activity'}
 SESSION_RECORDS = {'dev_sessions','dev_changes','dev_shares','dev_states','dev_evaluations',
                    'dev_contracts','dev_executions','change_reviews','bot_tasks','bot_issues'}
 
@@ -30,7 +31,7 @@ def associated_project(s, table, obj):
     return None
 
 
-class PlatformMixin:
+class PlatformMixin(ToolInputsMixin):
     def cmd_describe_api(self, s, actor, a, fx, n, con):
         ops = SURFACES[a['surface']]
         if 'allowed_commands' in actor:

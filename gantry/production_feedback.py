@@ -97,6 +97,7 @@ class ProductionFeedbackMixin:
 
     def _process_candidate(self, s, actor, proposal, state_id):
         state = self._continuity_state(s,actor,state_id)
+        require(not self._tool_blocked(s,state),'stale_basis','Refresh tool inputs')
         base = self._continuity_state(s,actor,proposal['state_id'])
         require(state['session_id']==proposal['session_id'] and state['id']!=base['id'],
                 'evidence_invalid','Select a changed state from the same development session')

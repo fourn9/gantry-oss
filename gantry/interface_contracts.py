@@ -1,6 +1,6 @@
 """Shared JSON contracts for direct engineering and embedded applications."""
 from .contracts import CONTRACTS, register
-from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE
+from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE, fields, items
 
 register('describe_api', {'surface':{'enum':['engineering','platform']},'operation':ID}, ['surface'],
          'List operations within the credential ceiling or retrieve a single input contract. Object access is checked separately.')
@@ -19,3 +19,9 @@ register('submit_tool_revision', REVISION, REVISION,
          'Import a full saved source revision with expected predecessor and exact file bytes. No automatic selection.')
 register('get_tool_revision', {**TOOL,'revision':ID}, TOOL,
          'Resolve an immutable customer-tool revision or its latest imported version to a project snapshot.')
+INPUTS = {**PROJECT, 'inputs':items(fields({'mount':ID,'revision_id':ID}),1,32),
+          'summary':TEXT, 'freshness':{'enum':['require_latest','pinned']}}
+register('compose_tool_inputs', INPUTS, INPUTS,
+         'Compose saved project sources under distinct directories. Choose latest-import checking or pinned history.')
+register('get_tool_inputs', {**PROJECT,'snapshot':ID}, [*PROJECT,'snapshot'],
+         'Inspect the original source selection and compare it with the latest revisions imported here.')

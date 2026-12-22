@@ -243,6 +243,8 @@ class DevelopmentMixin:
         if c['status'] != 'proposed': reasons.append('not_ready')
         if c.get('process_change_id') and not self._process_contract_current(s,c):
             reasons.append('production_basis_changed')
+        if self._tool_blocked(s,s.get('dev_states',{}).get(c.get('input_state')) or {'snapshot':c['input_snapshot']}):
+            reasons.append('tool_inputs_changed')
         if (c.get('process_change_id') or c.get('engineering_check')) and not (
                 actor['kind']=='human' or actor.get('service_role')=='service-runner'):
             reasons.append('independent_runner_required')
@@ -353,6 +355,8 @@ class DevelopmentMixin:
             c = self._dev_get(s, 'dev_contracts', e['contract_id'])
             if c.get('process_change_id') and not self._process_contract_current(s,c):
                 valid = False; reasons.append('production_basis_changed')
+            if self._tool_blocked(s,s.get('dev_states',{}).get(c.get('input_state')) or {'snapshot':c['input_snapshot']}):
+                valid = False; reasons.append('tool_inputs_changed')
             from .requirement_traceability import stale_refs
             if stale_refs(s, c.get('requirement_refs', [])):
                 valid = False; reasons.append('stale_requirements')

@@ -13,7 +13,7 @@ INSPECTION = commands("""
 """)
 ENGINEERING = COMMON | ARTIFACTS | INSPECTION | commands("""
     get_engineering_context get_development_state list_development_states get_design_assessment
-    session_details project_details get_signal get_tool_revision get_validation_plan get_evidence_view
+    session_details project_details get_signal get_tool_revision get_tool_inputs get_validation_plan get_evidence_view
     query_evidence extract_json_evidence begin_change checkpoint_change share_change integrate_changes
     submit_change_review get_change_review list_change_reviews respond_to_change_review record_state_restore
     request_engineering_check check_execution propose_unit_action request_unit_checks
@@ -22,7 +22,7 @@ ENGINEERING = COMMON | ARTIFACTS | INSPECTION | commands("""
 # An embedded application never receives delegated execution or administrative
 # credentials. Live equipment, application and Runner are separate principals.
 APP = COMMON | commands("""
-    submit_tool_revision get_tool_revision project_events get_production_observation
+    submit_tool_revision get_tool_revision compose_tool_inputs get_tool_inputs project_events get_production_observation
     get_production_policy get_production_unit production_timeline find_production_units
 """)
 STATION = COMMON | commands("get_station_work record_production_event")

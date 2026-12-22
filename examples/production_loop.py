@@ -31,9 +31,11 @@ CHECKS = [
 CONDITIONS = dict(environment='lab',fixture='cell-1',program='3.1')
 REGRESSION = """import json
 from pathlib import Path
-profiles = json.loads(Path('profiles.json').read_text())
-passed = all(profiles.get(model) == expected for model,expected in
-             [('A','1.4'), ('B','1.5'), ('UNKNOWN',None)])
+profiles = json.loads(Path('software/profiles.json').read_text())
+cameras = json.loads(Path('mechanical/parts.json').read_text())
+expected = json.loads(Path('electrical/board.json').read_text())
+passed = (set(cameras)==set(expected)==set(profiles) and
+          all(profiles.get(k)==expected[k] for k in cameras) and profiles.get('UNKNOWN') is None)
 Path('verdict.json').write_text(json.dumps({'verdict':'pass' if passed else 'fail'}))
 """
 RECIPE = dict(argv=[sys.executable,'-I','-c',REGRESSION],timeout_seconds=10)
@@ -108,14 +110,20 @@ def regression(runner, contract, root, label):
 
 
 def prevent(owner, app, engineer, developer, pid, incident, url, root):
-    source = app.submit_revision(pid,'plant','profiles','r1',None,{'profiles.json':b'{"A":"1.4","B":"1.4"}'},
-                                 category='code',summary='Export from the simulated provisioning tool')
+    parts = app.submit_revision(pid,'design','camera-mount','m12',None,{'parts.json':b'["A","B"]'},
+                                category='cad',summary='Simulated supported-camera list from the assembly')
+    board = app.submit_revision(pid,'board','compatibility','e3',None,{'board.json':b'{"A":"1.4","B":"1.5"}'},
+                                category='electrical',summary='Simulated board profile compatibility export')
+    code = app.submit_revision(pid,'plant','profiles','r1',None,{'profiles.json':b'{"A":"1.4","B":"1.4"}'},
+                               category='code',summary='Simulated provisioning table')
+    source = app.compose(pid,{'mechanical':parts['id'],'electrical':board['id'],'software':code['id']},
+                         freshness='require_latest',summary='Three saved inputs for the regression',key='compose')
     bundle = owner.call('create_product_session',dict(project_id=pid,title='Repeated camera fault',
                         goal='Select the supported profile by model',snapshot=source['snapshot'],
                         signal_id=incident['signal_id']),'open')
     base, session = bundle['state']['id'],bundle['session']
     config = owner.call('configure_development',dict(session_id=session['id'],version=session['version'],
-        mode='execute',actors=['admin','engineer','developer'],write_scope=['profiles.json','verdict.json'],
+        mode='execute',actors=['admin','engineer','developer'],write_scope=['software/profiles.json','verdict.json'],
         recipes={'compare':digest(RECIPE)},max_executions=2,max_parallel=1,timeout_seconds=15,
         reason='Fixed, local comparison of profile selection'),'delegate')
     runner = delegate(owner,url,root,'test-runner','service-runner',
@@ -129,12 +137,14 @@ def prevent(owner, app, engineer, developer, pid, incident, url, root):
     old = regression(runner,initial,root,'old')
     proposal = engineer.call('propose_process_change',dict(project_id=pid,unit=problem['unit'],
         failure_id=problem['failure_id'],expected_head=problem['head'],check_id=failure['check_id'],state_id=base,
-        paths=['profiles.json'],recipe='compare',title='Correct automatic selection for B',acceptance=criteria,
+        paths=['software/profiles.json'],recipe='compare',title='Correct automatic selection for B',acceptance=criteria,
         rationale='Repeated failures and a failed baseline comparison'),'prevent')
     work = developer.call('begin_change',dict(state_id=base,title=proposal['title'],purpose=criteria,
-        assignee='developer',write_scope=proposal['paths'],dependencies=proposal['paths']),'change')
-    snapshot = developer.call('capture_artifact',dict(files={'profiles.json':base64.b64encode(
-        b'{"A":"1.4","B":"1.5"}').decode()}),'capture')['revision_id']
+        assignee='developer',write_scope=proposal['paths'],
+        dependencies=['mechanical/parts.json','electrical/board.json']),'change')
+    files = developer.call('restore_artifact',dict(revision_id=context['snapshot']))['files']
+    files['software/profiles.json'] = base64.b64encode(b'{"A":"1.4","B":"1.5"}').decode()
+    snapshot = developer.call('capture_artifact',dict(files=files),'capture')['revision_id']
     updated = developer.call('checkpoint_change',dict(change_id=work['id'],version=work['version'],
         snapshot=snapshot,summary='Corrected B',rationale=criteria,unfinished=['Production inspection'],
         work_status='working',capture=dict(scope='Saved profile table',missing=[])),'candidate')
@@ -151,8 +161,11 @@ def prevent(owner, app, engineer, developer, pid, incident, url, root):
     applied = owner.call('record_process_rollout',dict(process_change_id=proposal['id'],state_id=state,
         evaluation_id=evaluation['id'],process_revision='p2',applied_at=now(),artifact_revision=receipt['snapshot'],
         reason='Operator attestation in this fixture only'),'attest')
+    current = engineer.context(state)
     return dict(affected_units=proposal['distinct_units'],change=proposal['id'],baseline_regression=old['verdict'],
-        regression=evaluation['verdict'],runner=evaluation['actor'],adoption=engineer.context(state)['status']['adoption'],
+        input_versions={i['mount']:i['revision'] for i in current['tool_inputs']['inputs']},
+        inputs_current=current['tool_inputs']['current'],
+        regression=evaluation['verdict'],runner=evaluation['actor'],adoption=current['status']['adoption'],
         deployed_by_gantry=applied['deployment_performed'])
 
 
