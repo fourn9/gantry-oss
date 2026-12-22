@@ -1,6 +1,7 @@
 """Core measurement provenance, read-time validity and exact-state visibility."""
 import copy
 import hashlib
+import json
 import unittest
 from unittest.mock import patch
 from gantry import measurement_evidence
@@ -30,7 +31,7 @@ class RunnerMeasurementTests(unittest.TestCase):
 
     requirement = req_tests.TraceabilityIntegrationTests.requirement
 
-    def prepare(self, coverage='declared_complete', ref=None, environment=None):
+    def prepare(self, coverage='declared_complete', ref=None, environment=None, scoped=False):
         self.check = {'id':'width','scope':'placement','components':['part'],'required':True,
             'inputs':['input.txt','probe.py'],'report':'result.json','conditions':{'frame':'bench'},
             'evaluator':{'name':'gauge','version':'1'},'environment':{'model':'fixed'},
@@ -40,6 +41,11 @@ class RunnerMeasurementTests(unittest.TestCase):
         self.files = {'input.txt':'19','probe.py':'probe code','notes.txt':'memo',
             'plan.json':canonical({'version':1,'components':[{'id':'part','role':'guide','assembly':'bench',
                 'paths':['input.txt']}],'checks':[self.check]})}
+        if scoped:
+            plan = json.loads(self.files['plan.json'])
+            plan.update(runner_plan_scope='check')
+            plan['checks'].append({**self.check, 'id':'neighbor', 'required':False})
+            self.files['plan.json'] = canonical(plan)
         self.config = {'plan_path':'plan.json','plan_sha256':sha(self.files['plan.json']),
             'check_id':'width','runtime_files':{'/opt/gauge':'a'*64},'input_coverage':coverage}
         self.recipe = {'argv':['/opt/gauge','probe.py'],'measurement':self.config}
@@ -104,6 +110,76 @@ class RunnerMeasurementTests(unittest.TestCase):
         self.assertIn({'path':'probe.py','before':sha('probe code'),'after':sha('new code')},row['changes'])
         self.assertEqual(self.call('get_development_state',{'state_id':changed['id']})['status']['verification'],'unverified')
         self.assertTrue(self.call('replay')['matched'])
+
+    def revise_plan(self, build, approve=True, modify_recipe=None):
+        plan = json.loads(self.files['plan.json'])
+        build(plan)
+        updated = canonical(plan)
+        target_recipe = copy.deepcopy(self.recipe)
+        target_recipe['measurement']['plan_sha256'] = sha(updated)
+        if modify_recipe:
+            modify_recipe(target_recipe)
+        if approve:
+            policy = self.policy()
+            policy['recipes']['next'] = sha(canonical(target_recipe))
+            self.call('configure_development', {'session_id': self.session['id'],
+                'version': self.detail()['session']['version'], 'reason':'Authorize updated check', **policy})
+        return self.change(**{'plan.json':updated})
+
+    def test_scoped_change_keeps_old_receipt_only_for_unchanged_check(self):
+        self.prepare(scoped=True)
+        plan = json.loads(self.files['plan.json'])
+        scope = sha(canonical({**plan, 'checks':[self.check]}))
+        e = self.record({'check_plan_sha256':scope})
+        def sibling(p):
+            p['checks'][1]['conditions'] = {'frame':'swivel'}
+        target = self.revise_plan(sibling)
+        row, = self.view(target)['items']
+        self.assertEqual((row['applicability'],row['status'],row['execution_id']),('reusable','fail',e['id']))
+        self.assertEqual(row['target_recipe'], 'next')
+        self.assertEqual(row['check_plan_sha256'], row['target_check_plan_sha256'])
+        def changed(p):
+            p['checks'][0]['conditions'] = {'frame':'swivel'}
+        row, = self.view(self.revise_plan(changed))['items']
+        self.assertEqual(row['applicability'], 'rerun')
+        self.assertIn('conditions_changed', row['reasons'])
+        self.assertEqual(row['target_conditions'], {'frame':'swivel'})
+        for edit in [lambda p: p['components'][0].update(role='shaft'),
+                     lambda p: p.update(calibration='revised'),
+                     lambda p: p['checks'][0]['criteria'][0].update(max=30)]:
+            with self.subTest(edit=edit):
+                row, = self.view(self.revise_plan(edit))['items']
+                self.assertEqual(row['applicability'], 'rerun')
+                self.assertIn('check_definition_changed', row['reasons'])
+        added = self.revise_plan(lambda p:p['checks'].append({**self.check,'id':'new-check'}))
+        by_id = {row['check_id']: row for row in self.view(added)['items']}
+        self.assertEqual(by_id['new-check']['applicability'], 'rerun')
+        self.assertIn('no_runner_measurement', by_id['new-check']['reasons'])
+        self.assertEqual(by_id['new-check']['plan_path'], 'plan.json')
+        row, = self.view(self.revise_plan(sibling, modify_recipe=lambda r:r.update(timeout_seconds=3)))['items']
+        self.assertIn('equivalent_target_recipe_unapproved', row['reasons'])
+        self.assertEqual(row['applicability'], 'rerun')
+        self.assertTrue(self.call('replay')['matched'])
+
+    def test_unattested_legacy_or_incorrect_scope_remains_conservative(self):
+        self.prepare(scoped=True)
+        self.record()
+        target = self.revise_plan(lambda p:p['checks'][1].update(extra='review'))
+        row, = self.view(target)['items']
+        self.assertEqual(row['applicability'], 'rerun')
+        self.assertIn('plan_changed_or_missing',row['reasons'])
+        self.record({'check_plan_sha256':'b'*64})
+        row, = self.view(self.base)['items']
+        self.assertEqual(row['applicability'],'rerun')
+        self.assertIn('measurement_scope_mismatch',row['reasons'])
+
+    def test_required_sibling_survives_invalid_source_capture(self):
+        self.prepare(scoped=True)
+        self.record({'check_plan_sha256':'b'*64})
+        target = self.revise_plan(lambda p:p['checks'][1].update(required=True))
+        items = {row['check_id']:row for row in self.view(target)['items']}
+        self.assertIn('measurement_scope_mismatch',items['width']['reasons'])
+        self.assertEqual(items['neighbor']['reasons'], ['no_runner_measurement'])
 
     def test_corrupt_newest_capture_supersedes_valid_observation(self):
         self.prepare()

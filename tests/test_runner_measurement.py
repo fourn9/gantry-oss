@@ -30,7 +30,7 @@ class MeasurementRunnerTests(unittest.TestCase):
     for method in ('setUp', 'tearDown', 'call', 'artifact', 'policy', 'connect', 'detail', 'contract', 'initialize'):
         locals()[method] = getattr(fixtures.ContinuityTests, method)
 
-    def bind(self, script=PROBE, runtime_hash=None, inputs=None):
+    def bind(self, script=PROBE, runtime_hash=None, inputs=None, scoped=False):
         paths = inputs or ['input.txt', 'probe.py']
         check = {'id': 'travel', 'scope': 'travel', 'required': True, 'components': ['rail'],
                  'inputs': paths, 'report': 'result.json',
@@ -38,6 +38,12 @@ class MeasurementRunnerTests(unittest.TestCase):
                  'conditions': {'mode': 'static'}, 'environment': {'runtime': 'Python'},
                  'evaluator': {'name': 'dimensional-check', 'version': '1'}}
         plan = json.dumps({'version': 1, 'components': [{'id': 'rail', 'paths': [paths[0]]}], 'checks': [check]})
+        if scoped:
+            definition = json.loads(plan)
+            definition.update(runner_plan_scope='check', common_units='mm')
+            definition['checks'].insert(0, {**check, 'id':'unrelated'})
+            definition['components'].append({'id':'cover','paths':['undeclared.txt']})
+            plan = json.dumps(definition)
         executable_hash = hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest()
         self.recipe = {'argv': [sys.executable, '-I', '-B', 'probe.py'], 'measurement': {
             'plan_path': 'plan.json', 'plan_sha256': hashlib.sha256(plan.encode()).hexdigest(),
@@ -94,6 +100,28 @@ class MeasurementRunnerTests(unittest.TestCase):
         self.assertEqual(published['comparisons'][0]['observation'], {'value': 12, 'unit': 'mm'})
         self.assertEqual(self.detail()['session']['used_executions'], 1)
         self.assertTrue(self.call('replay')['matched'])
+
+    def test_scoped_runner_verifies_full_plan_and_delivers_only_bound_check_to_command(self):
+        script = PROBE + """
+plan = json.loads(Path("plan.json").read_bytes())
+assert [c["id"] for c in plan["checks"]] == ["travel"]
+assert [c["id"] for c in plan["components"]] == ["rail"]
+assert plan["common_units"] == "mm"
+"""
+        execution = self.execute(self.bind(script=script, scoped=True))
+        self.assertEqual(execution['status'], 'completed')
+        observed = json.loads((self.folder/'measurement.json').read_bytes())
+        self.assertEqual(observed['plan_sha256'], self.recipe['measurement']['plan_sha256'])
+        self.assertNotEqual(observed['check_plan_sha256'], observed['plan_sha256'])
+        plan = self.call('get_development_state', {'state_id':self.state['id']})['measurement_plan']
+        self.assertFalse(plan['partial'])
+        items = {item['check_id']:item for item in plan['items']}
+        self.assertEqual(set(items), {'travel','unrelated'})
+        row = items['travel']
+        self.assertEqual((row['applicability'],row['check_plan_sha256']),('reusable',observed['check_plan_sha256']))
+        sibling = items['unrelated']
+        self.assertEqual((sibling['plan_path'], sibling['applicability'], sibling['reasons']),
+                         ('plan.json','rerun',['no_runner_measurement']))
 
     def test_missing_or_modified_input_and_runtime_never_launch(self):
         for options in ({'inputs': ['absent']}, {'runtime_hash': '0'*64}):

@@ -10,7 +10,7 @@ import tempfile
 
 from .development import in_scope
 from .model import canonical, Fault, require
-from .physical_evidence import evaluate, measurement_check
+from .physical_evidence import evaluate, measurement_check, scoped_measurement_plan
 from .physical_execution import read, write_evidence_file
 
 
@@ -57,6 +57,10 @@ def prepare(root, journal, manifest):
         plan = json.loads(raw)
         canonical(plan)
         check = measurement_check(plan, definition['check_id'], name)
+        scoped = scoped_measurement_plan(plan, check)
+        if scoped is not None:
+            raw = canonical(scoped).encode()
+            record['check_plan_sha256'] = _hash(raw)
         inputs = check['inputs']
         report = check['report']
         require(report in journal['contract']['expected_outputs'] and report in journal['contract']['completion']['required_files']
@@ -95,7 +99,8 @@ def collect(root, journal):
         require(journal['execution_status'] == 'completed' and journal['exit_code'] == 0,
                 'operation_failed', 'No successful process completion')
         scratch = root/journal['measurement_workspace']
-        for name, expected in {**record['inputs'], record['plan_path']: record['plan_sha256']}.items():
+        visible_plan_hash = record.get('check_plan_sha256', record['plan_sha256'])
+        for name, expected in {**record['inputs'], record['plan_path']: visible_plan_hash}.items():
             require(_hash(read(scratch, name)) == expected, 'input_changed', 'Input changed during the operation: ' + name)
         _runtime_hashes(journal['recipe']['measurement'])
         report = record['report_path']

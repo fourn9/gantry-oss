@@ -6,7 +6,7 @@ from collections import deque
 
 from .manifest_store import file_info
 from .model import Fault, canonical, digest, require
-from .physical_evidence import evaluate, measurement_check, validate_measurement_recipe
+from .physical_evidence import evaluate, measurement_check, scoped_measurement_plan, validate_measurement_recipe
 from .requirement_traceability import stale_refs
 
 MAX_STATES = 32
@@ -58,6 +58,10 @@ def _observation(service, row, e, c, config, manifests):
     cap = _saved_json(service, logs, 'measurement.json', 131072)
     _check(cap.get('execution_id') == e['id'] and all(cap.get(k) == row[k] for k in
         ('plan_path','plan_sha256','check_id')), 'measurement_receipt_mismatch')
+    if 'check_plan_sha256' in cap:
+        scoped = scoped_measurement_plan(plan, check)
+        _check(scoped is not None and cap['check_plan_sha256'] == digest(scoped), 'measurement_scope_mismatch')
+        row['check_plan_sha256'] = cap['check_plan_sha256']
     if e['status'] != 'completed' or not e['valid'] or e['exit_code'] != 0:
         # Only transport the recognized reason code from customer-local logs.
         # Messages may include absolute paths, source fragments or credentials.
@@ -216,6 +220,7 @@ class _EvidenceFiles:
         self.store = store
         self.sizes = {}
         self.chunks = {}
+        self.json_cache = {}
         self.remaining = MAX_VERIFICATION_BYTES
 
     def check(self, info, verify=False):
@@ -245,6 +250,19 @@ class _EvidenceFiles:
         if verify and whole.hexdigest() != info['hash']: return 'source_evidence_checksum_failed'
         return None
 
+    def verified_json(self, info, limit):
+        _check(info and info['size'] <= limit, 'measurement_file_unavailable')
+        key = info['hash']
+        if key not in self.json_cache:
+            reason = self.check(info, verify=True)
+            _check(reason is None, reason)
+            raw = b''.join(self.chunks[part['hash']] for part in self.store.file_parts(info))
+            data = json.loads(raw)
+            _check(isinstance(data, dict), 'measurement_file_invalid')
+            canonical(data)
+            self.json_cache[key] = data
+        return self.json_cache[key]
+
     def check_row(self, con, row, target_manifest):
         files = [(row['source_snapshot'],row['plan_path'],False), (row['logs_snapshot'],'recipe.json',False)]
         files.extend((row['source_snapshot'],path,False) for path in row['inputs'])
@@ -257,6 +275,55 @@ class _EvidenceFiles:
             reason = self.check(target_manifest.get(path))
             if reason: return reason
         return None
+
+
+def _target_plan(files, info, plan_path, required):
+    plan = files.verified_json(info, 1024**2)
+    checks = plan.get('checks')
+    if plan.get('runner_plan_scope') == 'check':
+        _check(isinstance(checks, list) and 1 <= len(checks) <= 100, 'measurement_plan_invalid')
+        required.update((plan_path, check['id']) for check in checks if isinstance(check, dict)
+                        and check.get('required') is True and isinstance(check.get('id'), str)
+                        and 0 < len(check['id']) <= 160)
+    return plan
+
+
+def _compare_scoped_plan(item, row, plan, target_info, session, files, con):
+    """Compare the current projection and prove an equivalent recipe was authorized."""
+    plan_path = row['plan_path']
+    try:
+        target_check = measurement_check(plan, row['check_id'], plan_path)
+        target_scope = scoped_measurement_plan(plan, target_check)
+        _check(target_scope is not None, 'target_plan_scope_unbound')
+        target_scope_hash = digest(target_scope)
+        item['target_check_plan_sha256'] = target_scope_hash
+        if target_scope_hash != row['check_plan_sha256']:
+            old_conditions = row['bindings'].get('conditions')
+            if digest(target_check.get('conditions')) != digest(old_conditions):
+                item['reasons'].append('conditions_changed')
+                if len(canonical(target_check.get('conditions')).encode()) <= MAX_ROW_BYTES // 2:
+                    item['target_conditions'] = target_check.get('conditions')
+            item['reasons'].append('check_definition_changed')
+
+        source_info = file_info(con, row['source_snapshot'], plan_path)
+        source_plan = files.verified_json(source_info, 1024**2)
+        source_check = measurement_check(source_plan, row['check_id'], plan_path)
+        _check(source_info['hash'] == row['plan_sha256'] and
+               digest(scoped_measurement_plan(source_plan, source_check)) == row['check_plan_sha256'],
+               'measurement_scope_mismatch')
+        original = files.verified_json(file_info(con, row['logs_snapshot'], 'recipe.json'), 131072)
+        _check(digest(original) == row['recipe_hash'], 'recipe_hash_mismatch')
+        config = validate_measurement_recipe(original)
+        _check(config['plan_sha256'] == row['plan_sha256'] and config['check_id'] == row['check_id']
+               and config['plan_path'] == plan_path, 'measurement_receipt_mismatch')
+        target_recipe_hash = digest({**original, 'measurement': {**config, 'plan_sha256': target_info['hash']}})
+        matches = sorted(name for name, value in session['recipes'].items() if value == target_recipe_hash)
+        item.update(target_recipe_hash=target_recipe_hash, target_recipe=matches[0] if matches else None)
+        _check(matches, 'equivalent_target_recipe_unapproved')
+        item['reasons'] = [reason for reason in item['reasons']
+                           if reason not in ('plan_changed_or_missing', 'approved_recipe_changed')]
+    except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
+        item['reasons'].append(exc.code if isinstance(exc, Fault) else 'measurement_file_invalid')
 
 
 def _compare(s, target, manifest, session, row, available, context_hash):
@@ -298,7 +365,7 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
     result = {'target_state_id':state['id'], 'target_snapshot':state['snapshot'], 'items':[], 'partial':False}
     try:
         session = service._dev_session(s, actor, state['session_id'])
-        _artifact_access(service,actor,con,state['snapshot'])
+        target_available = _artifact_access(service,actor,con,state['snapshot'])
     except Fault: return result
     rows = []
     if con.execute('SELECT 1 FROM records WHERE collection=? AND session_id=? LIMIT 1',
@@ -343,6 +410,9 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
         versions = grouped.setdefault((row['plan_path'],row['check_id']), {})
         versions.setdefault(row['state_id'], (row, available))  # newest completion on that state
     seen = set()
+    required_in_plans = set()
+    target_plans = {}
+    target_plan_errors = {}
     budget = 0
     context_hash = digest(state['context'])
     evidence_files = _EvidenceFiles(service.store)
@@ -354,7 +424,25 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
             continue
         row, available = max(latest, key=lambda pair:pair[0]['created_seq'])
         item = _compare(s, state, manifest, session, row, available, context_hash)
-        seen.add(row['check_id'])
+        plan_path = row['plan_path']
+        target_info = manifest.get(plan_path)
+        if target_available and target_info:
+            if plan_path not in target_plans and plan_path not in target_plan_errors:
+                try:
+                    target_plans[plan_path] = _target_plan(evidence_files, target_info, plan_path, required_in_plans)
+                except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
+                    target_plan_errors[plan_path] = exc.code if isinstance(exc, Fault) else 'measurement_file_invalid'
+            if plan_path in target_plan_errors:
+                item['reasons'].append(target_plan_errors[plan_path])
+            elif available and row.get('check_plan_sha256') and not row['capture_reasons']:
+                item['target_plan_sha256'] = target_info['hash']
+                if target_info['hash'] == row['plan_sha256']:
+                    item['target_check_plan_sha256'] = row['check_plan_sha256']
+                else:
+                    _compare_scoped_plan(item, row, target_plans[plan_path], target_info, session, evidence_files, con)
+        if not target_available:
+            item['reasons'].append('target_artifact_unavailable')
+        seen.add((row['plan_path'], row['check_id']))
         if len(newest_states) > 1: item['reasons'].append('conflicting_ancestor_measurements')
         if result['partial'] and row['state_id'] != state['id']:
             item['reasons'].append('measurement_history_partial')
@@ -371,14 +459,19 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
         budget += size
         result['items'].append(item)
 
+    if target_plan_errors:
+        result['partial'] = True
     declared = [c['id'] for c in engineering['checks'] if c['required']]
     for ref in state['context'].get('requirement_refs', []):
         declared.extend(s['revisions'][ref['revision_id']]['data'].get('verification_checks', []))
-    for check_id in dict.fromkeys(declared):
-        if check_id in seen: continue
+    scoped_missing = sorted(required_in_plans - seen)
+    identified = {check_id for _, check_id in seen | required_in_plans}
+    missing = scoped_missing + [(None, cid) for cid in dict.fromkeys(declared) if cid not in identified]
+    for plan_path, check_id in missing:
         item = {'check_id':check_id,'applicability':'rerun','reasons':['no_runner_measurement'],
                 'changes':[], 'source_state_id':None,'source_snapshot':None,'execution_id':None,
                 'status':'unknown','comparisons':[], 'inputs':{}, 'action':'Run this check on the selected saved inputs.'}
+        if plan_path: item['plan_path'] = plan_path
         budget += len(canonical(item).encode())
         if len(result['items']) >= MAX_ROWS or budget > MAX_VIEW_BYTES:
             result['partial'] = True

@@ -56,6 +56,15 @@ def measurement_check(plan, check_id, plan_path):
     return check
 
 
+def scoped_measurement_plan(plan, check):
+    """Materialize the entire plan visible to a single-check operation."""
+    if 'runner_plan_scope' not in plan:
+        return None
+    require(plan['runner_plan_scope'] == 'check', 'measurement_plan_invalid', 'Unknown Runner plan scope')
+    components = [component for component in plan['components'] if component['id'] in check['components']]
+    return {**plan, 'checks': [check], 'components': components}
+
+
 def finite(value):
     return type(value) in (float,int) and math.isfinite(value)
 
