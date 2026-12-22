@@ -66,8 +66,9 @@ def connection_config(client, url, token_file, profile, executable):
 PROFILES['bot'].add('extract_json_evidence')
 
 PRODUCTION_READS = {'get_production_policy','get_production_unit','production_timeline','get_unit_investigation',
-                    'find_production_units','preview_unit_rework','get_unit_action'}
-PRODUCTION_WRITES = {'propose_unit_action','request_unit_checks'}
+                    'find_production_units','preview_unit_rework','get_unit_action','get_process_change'}
+PRODUCTION_WRITES = {'propose_unit_action','request_unit_checks','propose_process_change'}
+PROFILES['developer'].add('request_process_regression')
 PROFILES['read-only'].update(PRODUCTION_READS)
 for _profile in ('developer','bot'):
     PROFILES[_profile].update(PRODUCTION_READS | PRODUCTION_WRITES)

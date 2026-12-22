@@ -34,6 +34,7 @@ class Line(unittest.TestCase):
                     dict(id='release', stage='final', inputs=['firmware'], reuse='never')])
         self.heads = {}
         self.number = 0
+        self.origin = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
         self.version = 1
 
     def call(self, cmd, *, token=None, key=None, **args):
@@ -59,7 +60,7 @@ class Line(unittest.TestCase):
 
     def event(self, unit, stage, results=None, **changes):
         self.number += 1
-        when = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=self.number)
+        when = self.origin + datetime.timedelta(seconds=self.number)
         return {**dict(project_id=self.pid, unit=unit, station='bench', stage=stage, policy_version=self.version,
                 expected_head=self.heads.get(unit), source_event_id='e'+str(self.number), occurred_at=when.isoformat(),
                 process_revision='p1', configuration=self.target, conditions=self.conditions, touched=[],

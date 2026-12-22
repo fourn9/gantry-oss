@@ -62,8 +62,10 @@ GUIDE = {
 
 FACTORY_ACTIONS = {
     'unit_action':'propose_unit_action', 'unit_retest':'request_unit_checks',
+    'process_change':'propose_process_change',
 }
 FACTORY_GUIDE = {
+    'process_change':'Propose prevention when the same symptom recurs. Use the incident session baseline, relevant paths, a delegated regression recipe and testable acceptance. This does not change production.',
     'unit_action':'Propose a hypothesis and action for the linked failure. Use lesson_id only after checking applicability. Never authorizes a repair.',
     'unit_retest':'Use a proposal ID, a current serial head, stage and delegated station. Only outstanding checks are requested. No hardware control.',
 }

@@ -189,6 +189,9 @@ class DevelopmentMixin:
         return result
 
     def cmd_mentor_propose(self, s, actor, a, effects, notices, con):
+        return self._propose_development_contract(s, actor, a, effects, notices, con)
+
+    def _propose_development_contract(self, s, actor, a, effects, notices, con):
         require(not s.get('dev_sessions', {}).get(a['session_id'], {}).get('automation_project'),
                 'analysis_required', 'Use a leased analysis for an automated session')
         return self._mentor_propose(s, actor, a, effects, notices, con)
@@ -238,6 +241,8 @@ class DevelopmentMixin:
         if s.get('product_sessions', {}).get(d['id'], {}).get('outcome', 'open') != 'open': reasons.append('session_not_open')
         if d['mode'] != 'execute': reasons.append('mode_disabled')
         if c['status'] != 'proposed': reasons.append('not_ready')
+        if c.get('process_change_id') and not self._process_contract_current(s,c):
+            reasons.append('production_basis_changed')
         if c['generation'] != d['generation']: reasons.append('stale_basis')
         if c.get('review_submission'):
             try:
@@ -343,6 +348,8 @@ class DevelopmentMixin:
         if not valid: reasons.append('stale_basis')
         if e['origin'] == 'delegated':
             c = self._dev_get(s, 'dev_contracts', e['contract_id'])
+            if c.get('process_change_id') and not self._process_contract_current(s,c):
+                valid = False; reasons.append('production_basis_changed')
             from .requirement_traceability import stale_refs
             if stale_refs(s, c.get('requirement_refs', [])):
                 valid = False; reasons.append('stale_requirements')

@@ -3,9 +3,10 @@ from .model import digest, identifier, require, uid
 from .production_checks import normalize, observed, project_checks, unit_view, validate_policy
 from .production_records import group_key, page, policy_key, safe_payload, unit_key
 from .production_cases import ProductionCasesMixin
+from .production_feedback import ProductionFeedbackMixin
 
 
-class ProductionMixin(ProductionCasesMixin):
+class ProductionMixin(ProductionCasesMixin, ProductionFeedbackMixin):
     def _factory_activity(self, s, actor, fx, n, policy, kind, ref, **details):
         pid = policy['project_id']
         record = {'id':uid('activity'), 'subject_id':pid, 'project_id':pid, 'policy_id':policy['id'],
@@ -128,6 +129,7 @@ class ProductionMixin(ProductionCasesMixin):
         record.update(id=key, subject_id=pid, head=oid, checks=checks, faults=faults)
         self._dev_save(s, fx, 'production_units', record)
         self._dev_save(s, fx, 'production_observations', event)
+        self._sample_process(s, fx, policy, event, checks)
         self._factory_activity(s, actor, fx, n, policy, 'failure' if failures else 'observation', oid,
                                unit=serial, stage=event['stage'], signal_id=event.get('signal_id'))
         item.update(status='receiving', last_sync=self.clock())

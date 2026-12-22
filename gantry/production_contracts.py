@@ -63,3 +63,16 @@ register('request_unit_checks', {'action_id':ID,'expected_head':ID,'stage':ID,'s
 register('confirm_unit_resolution', {'action_id':ID,'expected_head':ID,'cause':TEXT,'resolution':TEXT,'reason':TEXT},
          ['action_id','expected_head','cause','resolution','reason'],
          'Confirm a specific repaired symptom using a later same-unit measurement. No release authority.')
+
+PROCESS = {'process_change_id':ID}
+register('propose_process_change', {**PIN, **TASK, 'state_id':ID, 'paths':items(S,1), 'recipe':ID,
+         'title':TEXT,'rationale':TEXT,'acceptance':TEXT},
+         [*PIN,'state_id','paths','recipe','title','rationale','acceptance'],
+         'Propose prevention in the linked development session for a recurring symptom on distinct units.')
+register('request_process_regression', {**PROCESS,'state_id':ID,'verdict_file':S},
+         [*PROCESS,'state_id','verdict_file'], 'Create a Runner contract for the selected, shared change and approved recipe.')
+register('record_process_rollout', {**PROCESS,'state_id':ID,'evaluation_id':ID,'process_revision':ID,
+         'applied_at':ID,'artifact_revision':ID,'reason':TEXT},
+         [*PROCESS,'state_id','evaluation_id','process_revision','applied_at','artifact_revision','reason'],
+         'Human attestation of an external process update after an applicable regression. Does not deploy.')
+register('get_process_change', PROCESS, PROCESS, 'Read evidence and descriptive before/after counts by actual process revision.')
