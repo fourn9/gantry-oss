@@ -35,7 +35,7 @@ class PlatformMixin:
         ops = SURFACES[a['surface']]
         if 'allowed_commands' in actor:
             ops = ops.intersection(actor['allowed_commands'])
-        result = {'version':'v1','surface':a['surface'],
+        result = {'version':'v1','surface':a['surface'],'ledger_id':s['ledger_id'],'caller':actor['id'],
                   'boundary':'Operations allowed by the route and credential ceiling. Resource, role and state checks still apply.'}
         if 'operation' in a:
             name = a['operation']

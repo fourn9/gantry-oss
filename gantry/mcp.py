@@ -20,7 +20,12 @@ def tool_list(profile=None):
 
 
 def run(client, profile='read-only', require_agent=False):
-    if require_agent:
+    if profile == 'platform':
+        identity = client.call('identity')
+        if (identity.get('kind') != 'service' or identity.get('service_role') != 'service-platform'
+                or not identity.get('project_ids') or 'admin' in identity.get('permissions',[])):
+            raise Fault('unauthorized','Use a project-scoped platform application credential')
+    elif require_agent or profile == 'engineering':
         identity = client.call('identity')
         if identity.get('kind') != 'agent' or 'admin' in identity.get('permissions', []):
             raise Fault('unauthorized', 'Use a dedicated non-admin agent credential, not a human token')

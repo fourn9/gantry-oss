@@ -21,12 +21,14 @@ def validate_url(url):
 
 
 class Client:
+    prefix = '/v1/commands/'
+
     def __init__(self, url, token):
         self.url, self.token = validate_url(url), token
         self.opener = build_opener(NoRedirect())
 
     def call(self, command, arguments=None, key=None):
-        request = Request(self.url + "/v1/commands/" + command,
+        request = Request(self.url + self.prefix + command,
                           data=canonical(arguments or {}).encode(), method="POST",
                           headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
                                    "Idempotency-Key": key or uid("request")})

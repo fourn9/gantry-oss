@@ -125,13 +125,26 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "project_ids": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  },
                   "role": {
                     "enum": [
                       "reader",
                       "contributor",
                       "agent-developer",
                       "agent-reviewer",
-                      "agent-bot"
+                      "agent-bot",
+                      "agent-engineering",
+                      "service-station",
+                      "service-platform",
+                      "service-runner"
                     ]
                   },
                   "token_hash": {
@@ -3335,6 +3348,162 @@
       "type": "object"
     }
   },
+  "configure_production": {
+    "description": "Administer versioned factory inputs, authorized equipment and required inspection checks.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "checks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "inputs": {
+                "items": {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              "requires": {
+                "items": {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 0,
+                "type": "array"
+              },
+              "reuse": {
+                "enum": [
+                  "never",
+                  "if_unchanged"
+                ]
+              },
+              "stage": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "stage",
+              "inputs",
+              "reuse"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "expected_version": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "integration_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "stations": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "fields": {
+                "additionalProperties": {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "member_id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "stages": {
+                "items": {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "member_id",
+              "stages"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "target": {
+          "additionalProperties": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "object"
+        },
+        "threshold": {
+          "maximum": 10000,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "integration_id",
+        "expected_version",
+        "target",
+        "checks",
+        "stations"
+      ],
+      "type": "object"
+    }
+  },
   "configure_review_automation": {
     "description": "configure review automation",
     "schema": {
@@ -3524,6 +3693,53 @@
         "coordinator",
         "required_roles",
         "members"
+      ],
+      "type": "object"
+    }
+  },
+  "confirm_unit_resolution": {
+    "description": "Confirm a specific repaired symptom using a later same-unit measurement. No release authority.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "cause": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_head": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resolution": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "expected_head",
+        "cause",
+        "resolution",
+        "reason"
       ],
       "type": "object"
     }
@@ -4263,6 +4479,35 @@
       "type": "object"
     }
   },
+  "describe_api": {
+    "description": "List operations within the credential ceiling or retrieve a single input contract. Object access is checked separately.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "operation": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "surface": {
+          "enum": [
+            "engineering",
+            "platform"
+          ]
+        }
+      },
+      "required": [
+        "surface"
+      ],
+      "type": "object"
+    }
+  },
   "design": {
     "description": "design",
     "schema": {
@@ -4631,6 +4876,51 @@
         "job_id",
         "fence",
         "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "find_production_units": {
+    "description": "Filter a page of current, reported configurations. Continue until has_more is false.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "match": {
+          "additionalProperties": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "match"
       ],
       "type": "object"
     }
@@ -5665,6 +5955,34 @@
       "type": "object"
     }
   },
+  "get_engineering_context": {
+    "description": "Read a bounded, version-bound engineering brief with scope, gaps, test plan and any factory incident.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_id"
+      ],
+      "type": "object"
+    }
+  },
   "get_evidence_view": {
     "description": "get evidence view",
     "schema": {
@@ -5738,6 +6056,114 @@
       "type": "object"
     }
   },
+  "get_process_change": {
+    "description": "Read evidence and descriptive before/after counts by actual process revision.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "process_change_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "process_change_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_production_observation": {
+    "description": "Read one original station report, its normalized configuration and any failure reference.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "observation_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "observation_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_production_policy": {
+    "description": "Read the declared design target and ordered inspection dependencies.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_production_unit": {
+    "description": "Inspect a serial, its actual configuration and per-check reuse evidence.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit"
+      ],
+      "type": "object"
+    }
+  },
   "get_review_team": {
     "description": "get review team",
     "schema": {
@@ -5782,6 +6208,41 @@
       "type": "object"
     }
   },
+  "get_station_work": {
+    "description": "Read the current head and outstanding requests for this authenticated station and serial.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "station": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit",
+        "station"
+      ],
+      "type": "object"
+    }
+  },
   "get_team_proposal": {
     "description": "get team proposal",
     "schema": {
@@ -5800,6 +6261,114 @@
       },
       "required": [
         "proposal_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_tool_revision": {
+    "description": "Resolve an immutable customer-tool revision or its latest imported version to a project snapshot.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "object_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "source",
+        "object_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_unit_action": {
+    "description": "Inspect the plan, reinspection requests and confirmation.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "action_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_unit_investigation": {
+    "description": "Compare an observed failure with a passing peer. Review compatible and excluded findings as leads.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "check_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "failure_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reference_unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit",
+        "check_id"
       ],
       "type": "object"
     }
@@ -5860,13 +6429,26 @@
               "minLength": 1,
               "type": "string"
             },
+            "project_ids": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
             "role": {
               "enum": [
                 "reader",
                 "contributor",
                 "agent-developer",
                 "agent-reviewer",
-                "agent-bot"
+                "agent-bot",
+                "agent-engineering",
+                "service-station",
+                "service-platform",
+                "service-runner"
               ]
             },
             "token_hash": {
@@ -7493,6 +8075,69 @@
       "type": "object"
     }
   },
+  "preview_unit_rework": {
+    "description": "Simulate reinspection scope against one pinned serial without changing evidence.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "changes": {
+          "additionalProperties": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "object"
+        },
+        "expected_head": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "policy_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "touched": {
+          "items": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "type": "array"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit",
+        "expected_head",
+        "policy_version",
+        "changes",
+        "touched"
+      ],
+      "type": "object"
+    }
+  },
   "product_overview": {
     "description": "product overview",
     "schema": {
@@ -7509,6 +8154,45 @@
       "type": "object"
     }
   },
+  "production_timeline": {
+    "description": "Read the serial history in ledger order from a cursor.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit"
+      ],
+      "type": "object"
+    }
+  },
   "project_details": {
     "description": "project details",
     "schema": {
@@ -7521,6 +8205,39 @@
           "type": "object"
         },
         "project_id": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "type": "object"
+    }
+  },
+  "project_events": {
+    "description": "Read committed project changes in ledger order. Persist the cursor only after consumption.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "project_id": {
+          "maxLength": 160,
           "minLength": 1,
           "type": "string"
         }
@@ -8476,6 +9193,103 @@
       "type": "object"
     }
   },
+  "propose_process_change": {
+    "description": "Propose prevention in the linked development session for a recurring symptom on distinct units.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "check_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_head": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "failure_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "fence": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "paths": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recipe": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "task_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit",
+        "check_id",
+        "failure_id",
+        "expected_head",
+        "state_id",
+        "paths",
+        "recipe",
+        "title",
+        "rationale",
+        "acceptance"
+      ],
+      "type": "object"
+    }
+  },
   "propose_review_team": {
     "description": "propose review team",
     "schema": {
@@ -8816,6 +9630,85 @@
       "required": [
         "state_id",
         "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "propose_unit_action": {
+    "description": "Submit an investigation plan. No hardware command or confirmed cause.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "avoid": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "check_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_head": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "failure_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "fence": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "hypothesis": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "lesson_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "task_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit",
+        "check_id",
+        "failure_id",
+        "expected_head",
+        "hypothesis",
+        "action"
       ],
       "type": "object"
     }
@@ -9629,6 +10522,258 @@
       "type": "object"
     }
   },
+  "record_process_rollout": {
+    "description": "Human attestation of an external process update after an applicable regression. Does not deploy.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "applied_at": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "artifact_revision": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "evaluation_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "process_change_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "process_revision": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "process_change_id",
+        "state_id",
+        "evaluation_id",
+        "process_revision",
+        "applied_at",
+        "artifact_revision",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "record_production_event": {
+    "description": "Append one authenticated observation with a full configuration and any check receipts.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_revisions": {
+          "items": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 0,
+          "type": "array"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "conditions": {
+          "additionalProperties": false,
+          "properties": {
+            "environment": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "fixture": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "program": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "fixture",
+            "program",
+            "environment"
+          ],
+          "type": "object"
+        },
+        "configuration": {
+          "additionalProperties": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "object"
+        },
+        "expected_head": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "intent": {
+          "type": "object"
+        },
+        "note": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "occurred_at": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "policy_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "process_revision": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "detail": {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "status"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "type": "array"
+        },
+        "source_event_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "stage": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "station": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "touched": {
+          "items": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "type": "array"
+        },
+        "unit": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "unit",
+        "policy_version",
+        "station",
+        "source_event_id",
+        "stage",
+        "expected_head",
+        "occurred_at",
+        "process_revision",
+        "configuration",
+        "conditions",
+        "touched",
+        "results"
+      ],
+      "type": "object"
+    }
+  },
   "record_state_evaluation": {
     "description": "record state evaluation",
     "schema": {
@@ -10371,6 +11516,65 @@
       "type": "object"
     }
   },
+  "request_engineering_check": {
+    "description": "Propose a delegated check on an exact active state with a new verdict output. Does not launch a process.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "rationale": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recipe": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recipe_hash": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "verdict_file": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_id",
+        "recipe",
+        "recipe_hash",
+        "verdict_file",
+        "title",
+        "acceptance",
+        "rationale"
+      ],
+      "type": "object"
+    }
+  },
   "request_mentor": {
     "description": "request mentor",
     "schema": {
@@ -10394,6 +11598,91 @@
       "required": [
         "session_id",
         "summary"
+      ],
+      "type": "object"
+    }
+  },
+  "request_process_regression": {
+    "description": "Create a Runner contract for the selected, shared change and approved recipe.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "process_change_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "verdict_file": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "process_change_id",
+        "state_id",
+        "verdict_file"
+      ],
+      "type": "object"
+    }
+  },
+  "request_unit_checks": {
+    "description": "Ask a delegated station for currently outstanding checks at one stage. Never powers equipment.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "expected_head": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "fence": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "stage": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "station": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "task_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "expected_head",
+        "stage",
+        "station"
       ],
       "type": "object"
     }
@@ -13302,6 +14591,80 @@
         "summary",
         "evidence",
         "unresolved"
+      ],
+      "type": "object"
+    }
+  },
+  "submit_tool_revision": {
+    "description": "Import a full saved source revision with expected predecessor and exact file bytes. No automatic selection.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "category": {
+          "enum": [
+            "cad",
+            "electrical",
+            "code",
+            "simulation",
+            "logs",
+            "other"
+          ]
+        },
+        "expected_revision": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "object_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "summary": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "source",
+        "object_id",
+        "revision",
+        "expected_revision",
+        "summary",
+        "category",
+        "files"
       ],
       "type": "object"
     }

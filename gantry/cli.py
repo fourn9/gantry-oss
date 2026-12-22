@@ -389,6 +389,9 @@ def main(service=None):
         else:
             token = Path(args.token_file).read_text().strip() if args.token_file else os.getenv("GANTRY_TOKEN", "")
             client = Client(args.url, token)
+            if args.command == 'mcp' and args.profile in {'engineering','platform'}:
+                from .api import EngineeringClient, PlatformClient
+                client = (EngineeringClient if args.profile == 'engineering' else PlatformClient)(args.url,token)
             if args.command == 'onboard':
                 from .onboarding_cli import run as run_onboarding
                 print(json.dumps(run_onboarding(client,args),ensure_ascii=False,indent=2)); return
