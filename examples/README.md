@@ -7,6 +7,7 @@ Use anonymous fixtures in a fresh private output directory. Outputs can contain 
 | Example | Demonstrates | Prerequisites |
 | --- | --- | --- |
 | [Development loop](development_loop.py) | HTTP capture, sharing and restoration | Installed Gantry |
+| [Production loop](production_loop.py) | Two scoped APIs, imported engineering inputs, same-unit reinspection, regression and recurrence. Add `--studio` for an interactive example | [Local setup](../docs/PRODUCTION_APIS.md) |
 | [Connected project](connected_project.py) | Edit, fixture review, correction and restart | Installed Gantry and supported command sandbox |
 | [Studio demo](studio-demo/run.py) | Interactive artifact workspace with sample data | Installed Gantry; local browser |
 | [Bot development](bot_development_loop.py) | Independent Bot task/report path | Installed Gantry; synthetic customer bridge |
