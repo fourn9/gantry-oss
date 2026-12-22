@@ -106,6 +106,8 @@ class ProductionMixin(ProductionCasesMixin, ProductionFeedbackMixin):
         require(policy['version'] == a['policy_version'] and previous.get('head') == a['expected_head'],
                 'stale_basis', 'Reconcile serial head and policy with the station before appending')
         when = self._timestamp(a['occurred_at'])
+        require(when * 1000 <= self.clock() + 60_000, 'invalid_input',
+                'Station clock is more than a minute ahead of the ledger')
         require(not previous or when >= self._timestamp(previous['occurred_at']),
                 'stale_basis', 'Earlier observations cannot replace newer evidence')
         for ref in a.get('artifact_revisions', []):
@@ -150,7 +152,7 @@ class ProductionMixin(ProductionCasesMixin, ProductionFeedbackMixin):
 
     def cmd_production_timeline(self, s, actor, a, fx, n, con):
         policy, unit = self._unit_basis(s,actor,a)
-        return {**page(s,con,'production_observations',unit['id'],a),
+        return {**page(con,'production_observations',unit['id'],a),
                 'head':unit['head'], 'current_policy_id':policy['id']}
 
     def cmd_get_production_observation(self, s, actor, a, fx, n, con):

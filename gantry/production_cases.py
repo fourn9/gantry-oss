@@ -48,7 +48,7 @@ class ProductionCasesMixin:
         for value in match.values():
             require(value is None or observed(value), 'invalid_input', 'Use null to find missing values')
         # Bound the scan even for sparse matches. A cursor refers to scanned heads.
-        result = page(s,con,'production_units',policy['project_id'],a)
+        result = page(con,'production_units',policy['project_id'],a)
         result['scanned'] = len(result['items'])
         rows = []
         for row in result['items']:
@@ -96,14 +96,18 @@ class ProductionCasesMixin:
             if actor['id'] in d['actors'] or actor['id']==d['owner'] or 'admin' in actor['permissions']:
                 improvements.append({k:record[k] for k in ('id','title','session_id')})
         options = []
-        if policy['id']==current['id'] and unit['faults'].get(check)==oid:
+        if not confirmed and policy['id']==current['id'] and unit['faults'].get(check)==oid:
+            ready = {}
+            for stage in {c['stage'] for c in policy['checks']}:
+                if request_key(policy,unit['head'],stage) not in s.get('production_requests',{}):
+                    ready[stage] = ready_checks(policy,unit,stage)
             for station in current['stations']:
                 for stage in station['stages']:
-                    checks = ready_checks(policy,unit,stage)
-                    if checks and request_key(policy,unit['head'],stage) not in s.get('production_requests',{}):
+                    checks = ready.get(stage)
+                    if checks and len(options) <= 64:
                         options.append({'station':station['id'],'stage':stage,'checks':checks})
         return {'failure':event, 'current':unit_view(current,unit), 'check_id':check, 'scope':scope,
-                'request_options':options,
+                'request_options':options[:64], 'request_options_truncated':len(options)>64,
                 'actions':actions,'actions_truncated':len(action_ids)>5,'improvements':improvements,
                 'cause_confirmed':bool(confirmed), 'finding':confirmed,
                 'historical':current['id'] != policy['id'] or unit['head'] != oid,
@@ -132,7 +136,8 @@ class ProductionCasesMixin:
         check = a['check_id']
         event, group = self._failure(s,unit,a['failure_id'],check)
         author = self._factory_author(s,actor,a,con,event)
-        require(unit['faults'].get(check) == event['id'] and unit['checks'][check]['decision']=='rerun',
+        require(unit['faults'].get(check) == event['id'] and unit['checks'][check]['decision']=='rerun'
+                and lesson_key(event['id'],check) not in s.get('production_lessons',{}),
                 'stale_basis', 'This failure is no longer current')
         scope = fault_scope(policy,event,check)
         if a.get('lesson_id'):
@@ -168,6 +173,8 @@ class ProductionCasesMixin:
 
     def cmd_request_unit_checks(self, s, actor, a, fx, n, con):
         action, policy, unit = self._unit_action(s,actor,a)
+        require(action['subject_id'] not in s.get('production_lessons',{}),
+                'stale_basis', 'This failure already has a confirmed finding')
         event = s['production_observations'][action['failure_id']]
         author = self._factory_author(s,actor,a,con,event)
         station = next((r for r in policy['stations'] if r['id']==a['station']), None)
@@ -283,5 +290,6 @@ class ProductionCasesMixin:
             for lesson in detail['matched_lessons'][:3]:
                 short['matched_lessons'].append({k:lesson[k][:400] for k in
                     ('id','unit','cause','action','resolution','avoid','measurement_id') if k in lesson})
+                short['matched_lessons'][-1]['available_at_failure'] = lesson['available_at_failure']
             context['failures'].append(short)
         return {'production':context}

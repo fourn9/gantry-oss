@@ -86,6 +86,9 @@ class Feedback(fixture.CaseFixtures):
         self.assertFalse(result['deployment_performed'])
         self.deny('conflict','record_process_rollout',**release)
         self.number = 50
+        # Move the simulated ledger clock beyond this batch of station timestamps.
+        later = self.service.clock() + 120_000
+        self.service.clock = lambda:later
         self.prepare('46',bad=False,process_revision='p2')
         self.prepare('47',process_revision='p2')
         self.send('47','provisioning',{'detect':'CAM_FAIL'},process_revision='p2')

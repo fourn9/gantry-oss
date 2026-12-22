@@ -70,7 +70,7 @@ class PlatformMixin(ToolInputsMixin):
 
     def cmd_project_events(self, s, actor, a, fx, n, con):
         self._project(s,actor,a['project_id'])
-        return page(s,con,'project_activity',a['project_id'],a)
+        return page(con,'project_activity',a['project_id'],a)
 
     def cmd_get_tool_revision(self, s, actor, a, fx, n, con):
         self._project(s,actor,a['project_id'])

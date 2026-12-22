@@ -188,6 +188,7 @@ export function productionActions({api,modal,toast}){
       if(detail.current.head!==expected_head||!detail.request_options.length)throw new Error('Scope changed. Refresh the unit.');
       const options=detail.request_options.map((r,i)=>`<option value="${i}">${e(r.station)} · ${e(r.stage)} · ${names(r.checks)}</option>`);
       modal('Request checks',`<label>Station, stage and checks<select name="index">${options.join('')}</select></label>
+        ${detail.request_options_truncated?'<p>Showing the first 64 station and stage choices.</p>':''}
         <p>Requests are held for the authorized station. Gantry does not operate equipment.</p>`,async form=>{
         const option=detail.request_options[Number(new FormData(form).get('index'))];
         await post({action_id:id,expected_head,station:option.station,stage:option.stage});

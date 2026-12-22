@@ -87,6 +87,13 @@ class Line(unittest.TestCase):
 
 
 class Intake(Line):
+    def test_misconfigured_clock_cannot_pin_a_serial_in_the_future(self):
+        self.call('configure_production', **self.policy)
+        self.deny('invalid_input','record_production_event',**self.event('A','assembly',
+                  occurred_at='2099-01-01T00:00:00Z'))
+        self.send('A','assembly')
+        self.assertEqual(self.read('A')['head'],self.heads['A'])
+
     def test_scoped_intake_retries_and_replay(self):
         self.call('configure_production', **self.policy)
         a = self.event('A', 'assembly')
@@ -236,6 +243,25 @@ class CaseFixtures(Line):
 
 
 class Cases(CaseFixtures):
+    def test_many_station_choices_have_an_explicit_bound(self):
+        config = dict(self.policy, expected_version=1, stations=[
+            {**self.policy['stations'][0], 'id':'bench' if not i else 'bench'+str(i)} for i in range(40)])
+        self.call('configure_production',**config)
+        self.version = 2
+        self.prepare('037')
+        case = self.case('037')
+        self.assertEqual(len(case['request_options']),64)
+        self.assertTrue(case['request_options_truncated'])
+
+    def test_later_touch_does_not_reopen_a_confirmed_failure(self):
+        lesson = self.resolve('012')
+        self.send('012','rework',touched=['camera'])
+        self.deny('stale_basis','propose_unit_action',project_id=self.pid,unit='012',
+                  check_id='detect',failure_id=lesson['failure_id'],expected_head=self.heads['012'],
+                  hypothesis='Old configuration',action='Inspect again')
+        self.deny('stale_basis','request_unit_checks',action_id=lesson['action_id'],
+                  expected_head=self.heads['012'],station='bench',stage='provisioning')
+
     def test_compatible_prior_lesson_survives_more_recent_unrelated_fixtures(self):
         prior = self.resolve('012')
         original = self.conditions
