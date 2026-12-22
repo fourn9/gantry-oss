@@ -1,5 +1,5 @@
 """Evidence selection for a reported fault. These leads never establish causality."""
-from .model import require
+from .model import digest, require
 from .production_checks import differences
 from .production_records import group_key, unit_key
 
@@ -44,8 +44,13 @@ def recent_ids(con, collection, subject, limit):
 
 def recalled(s, con, group, scope, failure):
     accepted, excluded = [], []
-    ids = recent_ids(con, 'production_lessons', group, 11)
-    for key in ids[:10]:
+    # Filter by the actual input combination before applying the display limit.
+    # Recent near misses stay visible with reasons. Always recheck the full scope.
+    compatible = [key for key, in con.execute(
+        "SELECT id FROM records WHERE collection='production_lessons' AND subject_id=? AND profile=? "
+        "ORDER BY created_seq DESC,id DESC LIMIT 12",(group,digest(scope)))]
+    recent = recent_ids(con,'production_lessons',group,12)
+    for key in dict.fromkeys(compatible + recent):
         lesson = s['production_lessons'][key]
         if lesson['failure_id'] == failure['id']:
             continue
@@ -53,8 +58,9 @@ def recalled(s, con, group, scope, failure):
         if reasons:
             excluded.append({'id':key, 'unit':lesson['unit'], 'reasons':reasons})
         else:
-            accepted.append(lesson)
-    return {'matched_lessons':accepted, 'excluded_lessons':excluded, 'lessons_truncated':len(ids)>10}
+            accepted.append({**lesson,'available_at_failure':lesson['created_seq']<failure['created_seq']})
+    return {'matched_lessons':accepted[:10], 'excluded_lessons':excluded[:10],
+            'lessons_truncated':len(recent)>10 or len(accepted)>10 or len(excluded)>10}
 
 
 def recurring(con, policy, group):

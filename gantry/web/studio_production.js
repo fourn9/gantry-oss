@@ -89,6 +89,7 @@ export function caseView(project,d,actor,policy){
   const symptom=event.results.find(r=>r.id===d.check_id);
   const peer=d.comparison;
   const leads=d.matched_lessons.map(l=>`<li><a href="${failureURL(project.id,l.unit,d.check_id,l.failure_id)}">Unit ${e(l.unit)}</a> · ${e(l.cause)}
+    ${l.available_at_failure===false?'<br>Confirmed after this failure.':''}
     <p>${e(l.resolution)}${l.avoid?'<br>Avoid · '+e(l.avoid):''}</p></li>`).join('');
   const usable=unit.policy_id===policy.id&&unit.faults[d.check_id]===event.id&&!d.cause_confirmed;
   const owner=actor?.id===project.owner||actor?.permissions?.includes('admin');
@@ -111,7 +112,7 @@ export function caseView(project,d,actor,policy){
     <details><summary>Failure record</summary><pre>${e(JSON.stringify(event,null,2))}</pre></details>
     <h2>Prior findings</h2>${leads?'<ul>'+leads+'</ul>':'<p>No compatible findings.</p>'}
     ${d.excluded_lessons.length?`<details><summary>Excluded findings</summary>${d.excluded_lessons.map(l=>`<p>${e(l.unit)} · ${names(l.reasons)}</p>`).join('')}</details>`:''}
-    ${d.lessons_truncated?'<p>Showing recent findings only.</p>':''}
+    ${d.lessons_truncated?'<p>Showing the latest matches and selected exclusions.</p>':''}
     ${actions?'<h2>Proposals</h2><ul>'+actions+'</ul>':''}
     ${d.actions_truncated?'<p>Showing five recent proposals.</p>':''}
     ${(d.improvements||[]).map(c=>`<h2>Process change</h2><p>${e(c.title)}</p>
@@ -122,6 +123,7 @@ export function changeReport(report){
   const stats=row=>`<p>Revision ${station(row.process_revision)} · ${e(row.observed_units)} reported ·
     ${e(row.recurring_units)} with recurrence · ${e(row.unknown_units)} unknown${row.truncated?' · Partial data':''}</p>`;
   return `<div class="plant"><h3>${e(report.proposal.title)}</h3><p>${e(report.proposal.acceptance)}</p>
+    ${report.review_reasons?.length?`<p role="alert">Review required · ${names(report.review_reasons)}. Historical counts are retained.</p>`:''}
     <h3>Before</h3>${stats(report.before)}<h3>After</h3>${report.after?stats(report.after):'<p>No rollout recorded.</p>'}
     <p>Counted by unit and process revision. Counts alone cannot establish a cause.</p></div>`;
 }

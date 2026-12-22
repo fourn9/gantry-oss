@@ -45,6 +45,10 @@ test('findings are leads, rendered as text, and requests need a current policy a
   assert.doesNotMatch(caseView(project,{...open,current:{...data,policy_id:'old'}},actor,policy),/Request checks/);
   const issue=changeReport({proposal:{id:'c',title:'<x>'},before:{observed_units:4,unknown_units:1,recurring_units:2},after:null});
   assert.ok(!issue.includes('<x>'));assert.match(issue,/No rollout/);
+  const stale=changeReport({proposal:{title:'Fix'},before:{},after:{},evidence_current:false,review_reasons:['regression_unavailable']});
+  assert.match(stale,/Review required/);assert.match(stale,/regression_unavailable/);
+  const later=caseView(project,{...detail,matched_lessons:[{unit:'055',available_at_failure:false}]},actor,policy);
+  assert.match(later,/Confirmed after this failure/);
 });
 test('a stale unit view is held when a newer head arrives during loading',async()=>{
   const api=async(name,args)=>({get_production_policy:policy,get_production_unit:data,production_timeline:{items:[failure]},

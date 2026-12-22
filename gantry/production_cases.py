@@ -245,7 +245,8 @@ class ProductionCasesMixin:
         lesson = {k:action[k] for k in ('unit','check_id','failure_id','author','task_id','bot_id','policy_id',
                                       'project_id','subject_id','scope','action','avoid') if k in action}
         lesson.update({k:a[k] for k in ('action_id','cause','resolution','reason')})
-        lesson.update(id=key,subject_id=action['group_id'],confirmed_by=actor['id'], created_seq=s['seq']+1, measurement_id=measured['id'],
+        lesson.update(id=key,subject_id=action['group_id'],profile=digest(action['scope']),
+                      confirmed_by=actor['id'],created_seq=s['seq']+1,measurement_id=measured['id'],
                       head=unit['head'], interpretation='Human-confirmed case, not proof for another unit')
         self._factory_activity(s,actor,fx,n,policy,'finding',key,unit=unit['unit'])
         return self._dev_save(s,fx,'production_lessons',lesson)

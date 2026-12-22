@@ -57,6 +57,8 @@ def schema(con):
       CREATE INDEX IF NOT EXISTS records_by_subject_recent ON records(collection,subject_id,created_seq DESC,id DESC);
       CREATE INDEX IF NOT EXISTS station_request_queue ON records(profile,created_seq,id)
         WHERE collection='production_requests';
+      CREATE INDEX IF NOT EXISTS production_lesson_scope ON records(subject_id,profile,created_seq DESC,id DESC)
+        WHERE collection='production_lessons';
       CREATE INDEX IF NOT EXISTS assigned_runner_inputs ON records(
         COALESCE(json_extract(body,'$.value.actor'),json_extract(body,'$.actor')),
         COALESCE(json_extract(body,'$.value.input_snapshot'),json_extract(body,'$.input_snapshot')),

@@ -110,6 +110,35 @@ class Feedback(fixture.CaseFixtures):
         self.deny('evidence_invalid','record_process_rollout',**release)
         self.assertIsNone(self.call('get_process_change',process_change_id=self.proposal['id'])['rollout'])
 
+    def test_evidence_withdrawal_leaves_rollout_history_but_flags_it_for_review(self):
+        self.start()
+        state = self.develop()
+        evaluation = self.regression(state)
+        self.call('record_process_rollout',**self.rollout(state,evaluation))
+        key = dict(process_change_id=self.proposal['id'])
+        self.assertTrue(self.call('get_process_change',**key)['evidence_current'])
+        c = self.call('development_state',session_id=self.sid)['contracts'][0]
+        self.call('invalidate_submission', contract_id=c['id'],version=c['version'],reason='Fixture drift')
+        report = self.call('get_process_change',**key)
+        self.assertEqual(report['rollout']['process_revision'],'p2')
+        self.assertFalse(report['evidence_current'])
+        self.assertIn('regression_unavailable',report['review_reasons'])
+
+    def test_applying_before_verdict_recorded_is_rejected(self):
+        self.start()
+        state = self.develop()
+        original_clock = self.service.clock
+        runner_now = original_clock()
+        self.service.clock = lambda:runner_now
+        contract = self.call('request_process_regression',token=self.agent,process_change_id=self.proposal['id'],
+                             state_id=state['id'],verdict_file='result.json')
+        execution = run_contract(LocalClient(self.service,self.token),contract['id'],{'regression':self.recipe},
+                                 self.directory.parent/'runs',.04)
+        self.service.clock = lambda:runner_now+5000
+        evaluation = self.call('record_state_evaluation',execution_id=execution['id'],state_id=state['id'],scope='Profiles')
+        release = self.rollout(state,evaluation)
+        self.deny('invalid_input','record_process_rollout',**release)
+
     def test_queued_regression_holds_on_changed_inspection_policy(self):
         self.start()
         state = self.develop()

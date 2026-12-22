@@ -1,6 +1,8 @@
 """Carry a recurring symptom into a development change and observe an external rollout."""
+import json
 from .development import in_scope
-from .model import digest, require, uid
+from .manifest_store import unpack
+from .model import Fault, digest, require, uid
 from .production_checks import observed
 from .production_cases import lesson_key
 from .production_recall import fault_result, recurring
@@ -12,17 +14,17 @@ def cohort(policy_id, revision):
     return 'process_' + digest([policy_id,revision])
 
 
-def summarize(s, con, proposal, revision, applied_at, after):
+def summarize(con, proposal, revision, applied_at, after):
     # One row per observation. Report an explicit bound even on heavily retried lines.
-    rows = con.execute("SELECT id FROM records WHERE collection='production_samples' AND subject_id=? "
+    rows = con.execute("SELECT body FROM records WHERE collection='production_samples' AND subject_id=? "
                        "ORDER BY created_seq,id LIMIT 10001", (cohort(proposal['policy_id'],revision),))
     units, failures = {}, set()
     truncated = False
-    for index, (key,) in enumerate(rows):
+    for index, (body,) in enumerate(rows):
         if index == 10000:
             truncated = True
             break
-        row = s['production_samples'][key]
+        row = unpack(con,json.loads(body))
         if applied_at is not None and (row['observed_at'] >= applied_at) != after:
             continue
         serial = row['unit']
@@ -129,7 +131,7 @@ class ProductionFeedbackMixin:
         return result
 
     def _process_evidence(self, s, actor, proposal, state, evaluation_id, con):
-        detail = self.cmd_get_development_state(s,actor,{'state_id':state['id']},[],[],con)
+        detail = self._development_view(s,actor,state['id'],con,preview=False)
         evaluation = next((e for e in detail['evaluations'] if e['id']==evaluation_id and e['applicable']),None)
         require(evaluation and evaluation['verdict']=='pass' and detail['status']['verification']=='pass',
                 'evidence_invalid','A passing evaluation of this exact state is required')
@@ -156,7 +158,8 @@ class ProductionFeedbackMixin:
                 'evidence_invalid','Attach a separate external deployment receipt')
         stamp = self._timestamp(a['applied_at'])
         require(self._timestamp(s['production_observations'][proposal['failure_id']]['occurred_at']) < stamp
-                and execution['finished_at'] <= int(stamp * 1000) <= self.clock(),
+                and max(execution['finished_at'],s['dev_evaluations'][a['evaluation_id']]['at'])
+                <= int(stamp * 1000) <= self.clock(),
                 'invalid_input','Applied time must follow the incident and passing regression')
         require(observed(a['process_revision']) and a['process_revision']!=proposal['previous_revision'],
                 'invalid_input','Use the revision actually installed by the operator')
@@ -170,6 +173,24 @@ class ProductionFeedbackMixin:
         proposal, policy, session = self._process_basis(s,actor,a)
         rollout = s.get('process_rollouts',{}).get(proposal['id'])
         when = self._timestamp(rollout['applied_at']) if rollout else None
+        reasons = [] if policy['id']==proposal['policy_id'] else ['inspection_policy_changed']
+        if rollout:
+            state = s['dev_states'][rollout['state_id']]
+            if self._tool_blocked(s,state):
+                reasons.append('tool_inputs_changed')
+            try:
+                self._process_evidence(s,actor,proposal,state,rollout['evaluation_id'],con)
+            except Fault as exc:
+                if exc.code not in {'invalid_input','evidence_invalid','not_found'}:
+                    raise
+                reasons.append('regression_unavailable')
+            try:
+                self._dev_artifact(s,rollout['artifact_revision'])
+            except Fault as exc:
+                if exc.code not in {'invalid_input','evidence_invalid','not_found'}:
+                    raise
+                reasons.append('receipt_unavailable')
         return {'proposal':proposal, 'rollout':rollout, 'policy_current':policy['id']==proposal['policy_id'],
-                'before':summarize(s,con,proposal,proposal['previous_revision'],when,False),
-                'after':summarize(s,con,proposal,rollout['process_revision'],when,True) if rollout else None}
+                'evidence_current':not reasons if rollout else None,'review_reasons':reasons,
+                'before':summarize(con,proposal,proposal['previous_revision'],when,False),
+                'after':summarize(con,proposal,rollout['process_revision'],when,True) if rollout else None}

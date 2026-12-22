@@ -236,6 +236,21 @@ class CaseFixtures(Line):
 
 
 class Cases(CaseFixtures):
+    def test_compatible_prior_lesson_survives_more_recent_unrelated_fixtures(self):
+        prior = self.resolve('012')
+        original = self.conditions
+        self.conditions = {**original,'fixture':'other'}
+        for i in range(11):
+            self.resolve('newer-'+str(i))
+        self.conditions = original
+        self.prepare('100')
+        info = self.case('100')
+        self.assertEqual([r['id'] for r in info['matched_lessons']],[prior['id']])
+        self.assertEqual(info['distinct_units'],13)
+        self.assertTrue(info['lessons_truncated'])
+        self.assertTrue(info['matched_lessons'][0]['available_at_failure'])
+        self.assertTrue(self.action('100',lesson_id=prior['id']))
+
     def test_station_discovers_only_its_own_pending_requests(self):
         options = dict(project_id=self.pid, station='bench',limit=1)
         for unit in ('37','45','46'):
