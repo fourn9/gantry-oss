@@ -3,6 +3,21 @@ import unittest
 
 
 class Demo(unittest.TestCase):
+    def test_preview_prints_path_only_and_cleanup_removes_disposable_credential(self):
+        from pathlib import Path
+        import tempfile
+        from examples.production_loop import preview_details
+        with tempfile.TemporaryDirectory() as tmp:
+            details = preview_details(Path(tmp),'http://127.0.0.1:8888','example-only-secret','project_demo')
+            self.assertEqual(details['studio'],'http://127.0.0.1:8888/#production/project_demo')
+            token = Path(details['token_file'])
+            self.assertNotIn('example-only-secret',str(details))
+            self.assertEqual(token.read_text().strip(),'example-only-secret')
+            self.assertEqual(token.stat().st_mode & 0o777,0o600)
+            with self.assertRaises(FileExistsError):
+                preview_details(Path(tmp),'http://127.0.0.1:8888','other','project_demo')
+        self.assertFalse(token.exists())
+
     def test_manufacturing_loop(self):
         from examples.production_loop import exercise
         result = exercise()

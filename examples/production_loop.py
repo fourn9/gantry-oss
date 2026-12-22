@@ -3,9 +3,11 @@
 The station, engineer decisions and operator confirmations are scripted. Gantry
 executes the local, fixed regression on both saved inputs. No generated code runs.
 """
+import argparse
 import base64
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -171,7 +173,7 @@ def prevent(owner, app, engineer, developer, pid, incident, url, root):
 
 
 def scenario(owner, url, root):
-    pid = owner.call('save_project',dict(name='Assembly line',description='Synthetic camera setup'),'project')['id']
+    pid = owner.call('save_project',dict(name='Demo assembly line',description='Synthetic camera setup'),'project')['id']
     integration = owner.call('configure_integration',dict(project_id=pid,provider='monitoring',
                              name='Plant intake',enabled=True),'integration')
     app = delegate(owner,url,root,'bridge','service-platform',projects=[pid])
@@ -194,12 +196,20 @@ def scenario(owner, url, root):
     line.inspect('047',bad=True,process='p2')
     line.report('048','assembly',process='p2')
     monitoring = engineer.call('get_process_change',dict(process_change_id=result['change']))
-    return dict(prior_unit=case['matched_lessons'][0]['unit'],peer_differences=case['comparison']['differences'],
+    return dict(project_id=pid,prior_unit=case['matched_lessons'][0]['unit'],peer_differences=case['comparison']['differences'],
                 matching_units=[r['unit'] for r in affected['items']],reuse_candidates=view['reuse_candidates'],
                 rerun=view['rerun'],before=monitoring['before'],after=monitoring['after'],**result)
 
 
-def exercise():
+def preview_details(root,url,token,pid):
+    path = root/'preview.token'
+    with open(path,'x',opener=lambda name,flags:os.open(name,flags,0o600)) as handle:
+        handle.write(token+'\n')
+    return dict(studio=url+'/#production/'+pid,token_file=str(path),
+                instructions='Synthetic workspace. Open this token file in the sign-in form. Ctrl+C removes the demo.')
+
+
+def exercise(*,studio=False):
     with tempfile.TemporaryDirectory(prefix='gantry-production-') as tmp:
         root = Path(tmp)
         service = Service(root/'ledger')
@@ -212,6 +222,12 @@ def exercise():
                 result = scenario(PlatformClient(url,token),url,root)
                 result.update(replay=service.call(token,'replay',{},'audit')['matched'],
                               basis='Synthetic units and scripted decisions. Real HTTP, ledger and local regression.')
+                if studio:
+                    print(json.dumps(preview_details(root,url,token,result['project_id']),indent=2),flush=True)
+                    try:
+                        threading.Event().wait()
+                    except KeyboardInterrupt:
+                        pass
                 return result
             finally:
                 server.shutdown()
@@ -219,4 +235,9 @@ def exercise():
 
 
 if __name__ == '__main__':
-    print(json.dumps(exercise(),indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--studio',action='store_true',help='Keep temporary Studio on loopback until Ctrl+C.')
+    args = parser.parse_args()
+    result = exercise(studio=args.studio)
+    if not args.studio:
+        print(json.dumps(result,indent=2))
