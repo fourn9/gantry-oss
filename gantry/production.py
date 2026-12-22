@@ -139,11 +139,19 @@ class ProductionMixin(ProductionCasesMixin, ProductionFeedbackMixin):
 
     def cmd_get_production_unit(self, s, actor, a, fx, n, con):
         policy = self._factory_policy(s, actor, a['project_id'])
-        return unit_view(policy,self._dev_get(s, 'production_units', unit_key(a['project_id'],a['unit'])))
+        result = unit_view(policy,self._dev_get(s,'production_units',unit_key(a['project_id'],a['unit'])))
+        result['latest_failures'] = []
+        for check, oid in result['faults'].items():
+            event = s['production_observations'][oid]
+            result['latest_failures'].append({'failure_id':oid,'signal_id':event['signal_id'],'check_id':check,
+                'occurred_at':event['occurred_at'],'outstanding':check in result['rerun'],
+                'current_policy':policy['id']==event['policy_id']})
+        return result
 
     def cmd_production_timeline(self, s, actor, a, fx, n, con):
-        self._project(s, actor, a['project_id'])
-        return page(s, con, 'production_observations', unit_key(a['project_id'],a['unit']), a)
+        policy, unit = self._unit_basis(s,actor,a)
+        return {**page(s,con,'production_observations',unit['id'],a),
+                'head':unit['head'], 'current_policy_id':policy['id']}
 
     def cmd_get_production_observation(self, s, actor, a, fx, n, con):
         self._project(s,actor,a['project_id'])

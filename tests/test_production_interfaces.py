@@ -121,3 +121,32 @@ class Platform(fixture.Line):
         rows = self.call('project_events',project_id=self.pid,token=token)['items']
         self.assertEqual(sum(r['command']=='submit_tool_revision' for r in rows),2)
         self.assertTrue(self.call('replay')['matched'])
+
+class ProductionNavigation(fixture.CaseFixtures):
+    def test_project_source_investigation_and_followup(self):
+        self.assertEqual(self.call('studio_overview')['projects'][0]['production_version'],1)
+        self.prepare('36',bad=False)
+        self.resolve('12')
+        first = self.prepare('37')
+        action = self.action('37')
+        self.assertEqual(self.case('37')['actions'][0]['id'], action['id'])
+        source = self.call('get_signal',signal_id=first['signal_id'])
+        self.assertEqual(source['production']['failures'][0]['signal_id'],first['signal_id'])
+        self.assertEqual(source['production']['target_differences']['configuration']['after'],'1.4')
+        self.assertEqual(source['production']['stations'][0]['id'],'bench')
+        item = self.call('create_product_session',project_id=self.pid,signal_id=first['signal_id'],snapshot=self.upload(),
+            title='Incident',goal='Find cause')
+        self.call('confirm_unit_resolution',**self.repair('37',action['id']))
+        current = self.call('session_details',session_id=item['session']['id'])['production']
+        self.assertTrue(current['historical'])
+        self.assertEqual(current['failure_id'],first['observation_id'])
+        self.assertEqual(current['head'],self.heads['37'])
+        self.assertTrue(current['failures'][0]['cause_confirmed'])
+        self.assertEqual(self.read('37')['latest_failures'][0]['signal_id'],first['signal_id'])
+        self.assertFalse(self.read('37')['latest_failures'][0]['outstanding'])
+        self.assertTrue(self.case('37')['historical'])
+        timeline = self.call('production_timeline',project_id=self.pid,unit='37',limit=1)
+        self.assertEqual(timeline['head'], self.heads['37'])
+        self.assertEqual(timeline['current_policy_id'], self.read('37')['current_policy_id'])
+        summary = self.call('find_production_units',project_id=self.pid,match={})
+        self.assertEqual(next(u for u in summary['items'] if u['unit']=='37')['outstanding_checks'],1)

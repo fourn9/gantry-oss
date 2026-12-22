@@ -375,7 +375,8 @@ class ProductMixin:
             executions=len(executions), active_executions=len(active), outcome=link.get('outcome', 'open'))
 
     def cmd_product_overview(self, s, actor, a, fx, n, con):
-        projects = [p for p in s.get('product_projects', {}).values()
+        projects = [{**p,'production_version':s.get('production_policy_heads',{}).get(p['id'],{}).get('version')}
+                    for p in s.get('product_projects', {}).values()
                     if 'admin' in actor['permissions'] or 'zones' not in actor or p['zone'] in actor['zones']]
         ids = {p['id'] for p in projects}
         sessions = self.cmd_development_state(s, actor, {}, fx, n, con)['sessions']
@@ -412,6 +413,7 @@ class ProductMixin:
             require(self._continuity_state(s, actor, state_id)['session_id'] == d['id'], 'invalid_input', 'State belongs to another session')
         if link.get('incident'):
             result['investigated_source'] = investigated_source(s, link)
+            result.update(self._production_context(s,actor,result['investigated_source'],con))
         result.update(summary=self._session_summary(s, d), link=link,
             source=s.get('product_signals', {}).get(link.get('signal_id')),
             state=self.cmd_get_development_state(s, actor, {'state_id': state_id}, fx, n, con) if state_id else None,

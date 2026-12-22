@@ -1,3 +1,4 @@
+import {productionActions,productionEvidence,loadProduction} from './studio_production.js';
 import {incidentEvidence,observationFields,observationArgs,formCommand} from './studio_incident.js';
 import {intentKey as key} from './intent_key.js';
 import {$,esc as e,short,badge,button as b,options,toast,download} from './ui.js';
@@ -27,7 +28,25 @@ async function render(){
   if(studio.handles()){await studio.render();return;}
   studio.leave();
   const side=view.sidebar(data,r.name);$('#nav').innerHTML='<a href="#studio">Shared workspace</a>'+side.nav;$('#sidebar-projects').innerHTML=side.projects;$('#recent-sessions').innerHTML=side.recent;
-  if(r.name==='session'){
+  if(r.name==='production'){
+    const pid=r.id?.split('?')[0], project=data.projects.find(p=>p.id===pid);
+    if(!project)throw new Error('Project unavailable.');
+    $('#breadcrumb').textContent=project.name+' / Production';
+    $('#main').innerHTML='<p role="status" class="page">Loading production evidence…</p>';
+    let html;
+    try{html=await loadProduction(api,project,location.hash,identity);}
+    catch(error){
+      if(current===revision)$('#main').innerHTML='<div class="page plant"><a href="#production/'+encodeURIComponent(pid)+'">← All units</a><p role="alert">'+e(error.message)+'</p></div>';
+      return;
+    }
+    if(current!==revision)return;
+    $('#main').innerHTML=html;
+    if($('#plant-find'))$('#plant-find').onsubmit=event=>{
+      event.preventDefault();
+      const unit=new FormData(event.target).get('unit').trim();
+      if(unit)location.hash='production/'+encodeURIComponent(pid)+'/'+encodeURIComponent(unit);
+    };
+  }else if(r.name==='session'){
     if(lastSession!==r.id){selectedState='';inspector='Changes';lastSession=r.id;}
     const [value,team]=await Promise.all([api('session_details',{session_id:r.id,...(selectedState?{state_id:selectedState}:{})}),api('get_review_team',{session_id:r.id})]);if(current!==revision)return;detail={...value,review_team:team.team};
     $('#breadcrumb').innerHTML=`<a href="#sessions">Sessions</a><span class="muted">/</span><span>${e(detail.session.title)}</span>`;
@@ -187,13 +206,14 @@ const actions={
   'review-context':()=>download('review-context.json',JSON.stringify(reviewDetail,null,2)),
   'review-automation':reviewAutomationConfig,
   'reviews-more':async cursor=>{const next=await api('list_change_reviews',{session_id:detail.session.id,after:cursor,limit:100});reviewPage={items:[...reviewPage.items,...next.items],next_cursor:next.next_cursor};$('#main').innerHTML=reviewView.reviews(detail,reviewPage,reviewTeam)+reviewView.automation(reviewAutomation);},
+  ...productionActions({api,modal,toast}),
   'automation-config':automationConfig,
   'automation-pause':async id=>{const p=automationStatus.projects.find(x=>x.project.id===id).policy;await api('configure_automation',{...policyInput(p),enabled:false,reason:'Paused by project operator'});toast('Automation paused');await refresh();},
   'analysis-record':id=>{const run=automationStatus.projects.flatMap(p=>p.runs).find(r=>r.id===id);modal('Analysis record',`<pre>${e(JSON.stringify(run,null,2))}</pre>`,null);},
   'new-project':()=>projectForm(),'edit-project':id=>projectForm(id),'new-session':id=>newSession(id),
   'board':()=>{filter.layout='board';return render();},'list':()=>{filter.layout='list';return render();},
   'record-observation':recordObservation,'incident-work':startIncidentWork,'from-source':id=>newSession('',id),
-  'source':async id=>{const source=await api('get_signal',{signal_id:id});modal('Source evidence',view.sourceDetails(source)+incidentEvidence(source.incident),null);},
+  'source':async id=>{const source=await api('get_signal',{signal_id:id});modal('Source evidence',view.sourceDetails(source)+productionEvidence(source.production)+incidentEvidence(source.incident),null);},
   'upload':id=>upload(id),'session-upload':()=>upload(detail.link.project_id,detail.session.id),'upload-files':browseUpload,
   'download-upload':(id,el)=>downloadFile(el.dataset.snapshot,id),'download-file':id=>downloadFile(detail.state.state.snapshot,id),
   'download-context':()=>download('gantry-context.json',JSON.stringify(detail.state,null,2)),
@@ -218,7 +238,7 @@ $('#login-form').onsubmit=async event=>{event.preventDefault();const workspace=$
 $('#logout').onclick=()=>{studio.reset();token='';data=null;detail=null;revision++;closeModal();$('#main').replaceChildren();$('#login').hidden=false;$('#shell').hidden=true;$('#login-error').textContent='';};
 $('#refresh').onclick=refresh;$('#new-session').onclick=()=>newSession().catch(fail);
 $('#menu-button').onclick=()=>{const open=$('.sidebar').classList.toggle('open');$('#menu-button').setAttribute('aria-expanded',String(open));if(open)$('.sidebar a')?.focus();};
-window.addEventListener('hashchange',()=>{$('.sidebar').classList.remove('open');$('#menu-button').setAttribute('aria-expanded','false');render().catch(fail);});
-setInterval(()=>{if(token&&studio.handles()){studio.checkUpdates();return;}if(token&&!document.hidden&&!$('#dialog').open&&!['TEXTAREA','INPUT','SELECT'].includes(document.activeElement?.tagName))refresh();},15000);
+window.addEventListener('hashchange',()=>{if($('#dialog').open)closeModal();$('.sidebar').classList.remove('open');$('#menu-button').setAttribute('aria-expanded','false');render().catch(fail);});
+setInterval(()=>{if(token&&studio.handles()){studio.checkUpdates();return;}if(token&&route().name!=='production'&&!document.hidden&&!$('#dialog').open&&!['TEXTAREA','INPUT','SELECT'].includes(document.activeElement?.tagName))refresh();},15000);
 
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('.sidebar').classList.contains('open')){$('.sidebar').classList.remove('open');$('#menu-button').setAttribute('aria-expanded','false');$('#menu-button').focus();}});

@@ -1,3 +1,4 @@
+import {productionEvidence} from './studio_production.js';
 import {canAct,incidentEvidence} from './studio_incident.js';
 import {esc as e, icon, short, time, relative, labels, badge, empty, button as b, options, safeLink, diffText} from './ui.js';
 
@@ -5,7 +6,7 @@ function timeline(d){
   const entries=[...(d.analyses||[]).map(r=>({at:r.finished_at||r.started_at,title:'Autonomous Mentor · '+r.provider.kind,body:r.result?.rationale||r.error||r.status,refs:[r.id],kind:r.status==='failed'?'failure':'proposal'})),...d.milestones.map(m=>({at:m.created_at,title:'Checkpoint',body:m.summary,refs:m.references})),
     ...d.steps.map(s=>({at:s.recorded_at,title:s.actor+' · '+s.kind,body:s.summary,kind:s.kind,extra:s.rationale,refs:s.snapshot?[s.snapshot]:[]})),
     ...d.notes.map(n=>({at:n.created_at,title:n.actor,body:n.body})),
-    ...d.contracts.map(c=>({at:c.created_at,title:'Mentor · '+c.proposed_by,body:c.title,kind:'proposal',contract:c,refs:c.evidence||[]})),
+    ...d.contracts.map(c=>({at:c.created_at,title:(c.process_change_id?'Process regression':c.engineering_check?'Engineering check':'Mentor')+' · '+c.proposed_by,body:c.title,kind:'proposal',contract:c,refs:c.evidence||[]})),
     ...d.executions.map(x=>({at:x.finished_at||x.started_at,title:'Runner · '+(x.actor||x.executor||'External'),body:x.summary||('Execution '+x.status),kind:x.status==='failed'?'failure':'execution',extra:x.rationale,execution:x,refs:[x.output_snapshot||x.input_snapshot]}))].sort((a,b)=>(a.at||0)-(b.at||0));
   return entries.map(x=>`<article class="timeline-item ${e(x.kind||'')}"><i class="timeline-marker"></i><div class="timeline-head"><strong>${e(x.title)}</strong><time>${e(time(x.at))}</time></div><div class="timeline-body">${e(x.body)}</div>${x.execution?executionCard(x.execution):''}${x.contract?proposal(x.contract):x.extra?`<details><summary>Submitted rationale</summary><p class="text-block">${e(x.extra)}</p></details>`:''}${x.refs?.length?`<div class="evidence-row">Evidence · ${x.refs.map(r=>`<code title="${e(r)}">${e(short(r))}</code>`).join(' · ')}</div>`:''}</article>`).join('');
 }
@@ -16,7 +17,7 @@ function inspector(d,tab,apiBase){const v=d.state,s=v?.state;if(tab==='Source'&&
     const details=report?`<h2>${e(report.title)}</h2><p class="text-block">${e(report.body)}</p>`:'<p class="caption">Original report unavailable.</p>';
     const newer=d.source?.revision_id&&d.source.revision_id!==d.link.source_revision
       ?'<p class="caption">A newer report is available in Incoming.</p>':'';
-    return details+incidentEvidence(d.link.incident)+newer;
+    return details+productionEvidence(d.production)+incidentEvidence(d.link.incident)+newer;
   }if(tab==='Source')return d.sources?.length?d.sources.map(sourceDetails).join('<hr>'):sourceDetails(d.source);if(!s)return '<p class="empty-inline">No development state captured. Use the API to initialize continuity.</p>';
   if(tab==='Changes')return `<p class="caption">Compared with ${s.parents.length?e(short(s.parents[0])):'an empty baseline (initial import)'}. No automatic CAD merge.</p><div class="section">${v.diffs.map(f=>`<div class="diff-file"><div class="diff-header"><span class="mono">${e(f.path)}</span>${badge(f.kind)}</div>${f.text?diffText(f.text):'<p class="notice">Binary or large file. Download the saved file to inspect.</p>'}</div>`).join('')||'<p class="empty-inline">No file changes in this checkpoint.</p>'}</div>`;
   if(tab==='Files')return `<p class="caption">${Object.keys(v.manifest).length} saved files · ${e(v.storage.replaceAll('_',' '))}</p>${Object.entries(v.manifest).map(([path,f])=>`<div class="file-row">${icon('code')}<div class="name">${e(path)}<div class="caption mono">${e(short(f.hash))} · ${(f.size/1024).toFixed(1)} KB</div></div>${b('download-file','↓',path)}</div>`).join('')}<div class="section"><h3>Restore & continue</h3><p class="caption">Run on your PC. Credentials stay outside the bundle.</p><pre class="restore-command">GANTRY_URL=${e(apiBase)}<br>gantry --token-file ./access.token restore-development-state ${e(s.id)} --destination ./restored-state --key restore-unique-key</pre>${b('download-context','Download context')}</div>`;

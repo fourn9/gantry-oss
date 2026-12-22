@@ -87,7 +87,7 @@ export function createStudio({api,modal,toast,fail}){
     if(['files','requirements'].includes(parts[3])){$('#breadcrumb').innerHTML=view.projectHeader(project,node,parts[3]);await library.render(project,node,parts);return;}
     if(directNode){const fileParts=[...parts];fileParts[3]='files';$('#breadcrumb').innerHTML=view.projectHeader(project,node,'files',parts[4]);await library.render(project,node,fileParts);return;}
     $('#breadcrumb').innerHTML=view.projectHeader(project,node,'work',parts[4]);
-    $('#main').innerHTML='<div class="studio-list-tools">'+a('new-work','New work')+view.link('inbox/'+encodeURIComponent(project.id),'Field reports')+'</div>'+view.workList(relatedWorks(overview.works,project.id,node?.id,project.hierarchy))+(overview.next?a('more-work','Load more work',overview.next,'class="studio-more"'):'');
+    $('#main').innerHTML='<div class="studio-list-tools">'+a('new-work','New work')+view.link('inbox/'+encodeURIComponent(project.id),'Field reports')+(project.production_version?view.link('production/'+encodeURIComponent(project.id),'Production'):'')+'</div>'+view.workList(relatedWorks(overview.works,project.id,node?.id,project.hierarchy))+(overview.next?a('more-work','Load more work',overview.next,'class="studio-more"'):'');
     layout.mount();
   }
   function workSwitcher(){

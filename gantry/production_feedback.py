@@ -2,6 +2,7 @@
 from .development import in_scope
 from .model import digest, require, uid
 from .production_checks import observed
+from .production_cases import lesson_key
 from .production_recall import fault_result, recurring
 from .production_records import safe_payload
 from .requirement_traceability import stale_refs
@@ -74,6 +75,7 @@ class ProductionFeedbackMixin:
                     'scope_denied','Use the task baseline')
         proposal = {k:v for k,v in a.items() if k not in {'task_id','fence','basis','intent'}}
         proposal.update(**author, **occurrence, id=uid('improvement'), session_id=session['id'],
+                        subject_id=lesson_key(event['id'],a['check_id']),
                         policy_id=policy['id'], policy_version=policy['version'], created_seq=s['seq']+1,
                         conditions=event['conditions'], previous_revision=event['process_revision'],
                         code=fault_result(event,a['check_id'])['code'], recipe_hash=session['recipes'][a['recipe']])

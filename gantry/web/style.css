@@ -13,3 +13,28 @@ dialog{border:1px solid var(--line);border-radius:12px;padding:24px;width:510px;
 
 @media(min-width:1201px){.detail-grid{height:calc(100vh - 205px);min-height:0}.activity-pane,.inspector-pane{overflow:auto}.inspector-tabs{position:sticky;top:0;z-index:2}}
 .review-page{padding:24px 28px;max-width:1400px;margin:auto}.review-page h1{margin:18px 0 10px;font-size:22px}.review-row{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}.review-row>span:first-child{flex:1;min-width:0}.review-row .caption,.review-page .file-row .caption{display:block;margin-top:5px}.review-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}.review-page p,.review-page li{font-size:13px;line-height:1.6;overflow-wrap:anywhere}.review-page .session-actions{flex-wrap:wrap}.review-automation{border-top:1px solid var(--line)}@media(max-width:900px){.review-columns{grid-template-columns:1fr}.review-page{padding:18px}.review-page .session-topline{flex-wrap:wrap}}
+
+/* Production shares the existing project shell and incident dialogs. */
+.plant{max-width:960px;min-width:0;overflow-wrap:anywhere}
+.plant h1{font-size:20px;margin:20px 0 8px}
+.plant h2{font-size:16px;margin:26px 0 8px}
+.plant h3{font-size:14px;margin:14px 0 4px}
+.plant p{color:#575d57;font-size:13px;margin:7px 0 12px}
+.plant a,.plant summary{display:inline-flex;align-items:center;min-height:28px;line-height:1.45;color:#285eab;cursor:pointer}
+.plant summary{display:list-item;line-height:28px;list-style-position:inside}
+.plant a:hover{text-decoration:underline}
+.plant :is(a,button,summary,input):focus-visible{outline:2px solid #245eae;outline-offset:2px}
+.plant ul{margin:5px 0;padding-left:18px}
+.plant li{padding:3px 0}
+.plant-row{display:grid;grid-template-columns:1fr 1fr 1.25fr 1fr;gap:4px 14px;border-top:1px solid var(--line);padding:10px 4px;font-size:13px;align-items:center}
+.plant a.plant-row{display:grid;color:var(--text)}
+.plant a.plant-row:hover{background:var(--soft);text-decoration:none}
+.plant a.plant-row strong{color:#285eab}
+.plant-row details{grid-column:1/-1}
+.plant pre{white-space:pre-wrap;word-break:break-word;max-height:24rem;overflow:auto;font-size:12px}
+.plant details>pre{margin:8px 0 16px;background:var(--soft);padding:12px}
+.plant-tools,#plant-find{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0}
+#plant-find{align-items:flex-end}
+#plant-find label{margin:0;width:min(230px,100%)}
+.plant-diff{padding:1px 0 6px 12px;border-left:2px solid #a6b9d7}
+@media(max-width:820px){.plant-row{grid-template-columns:1fr 1fr}.plant .context-list{display:block}.plant .context-list dd{margin:0 0 6px}}
