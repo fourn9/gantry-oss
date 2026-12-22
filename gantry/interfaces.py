@@ -25,7 +25,7 @@ APP = COMMON | commands("""
     submit_tool_revision get_tool_revision compose_tool_inputs get_tool_inputs project_events get_production_observation
     get_production_policy get_production_unit production_timeline find_production_units
 """)
-STATION = COMMON | commands("get_station_work record_production_event")
+STATION = COMMON | commands("get_station_work list_station_requests record_production_event")
 RUNNER = COMMON | ARTIFACTS | commands("""
     development_state check_execution start_execution record_execution_step finish_execution
     record_state_evaluation cancel_execution

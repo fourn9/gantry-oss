@@ -7545,6 +7545,45 @@
       "type": "object"
     }
   },
+  "list_station_requests": {
+    "description": "Discover actionable requests for this station only. Continue past empty pages while has_more is true.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "project_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "station": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "station"
+      ],
+      "type": "object"
+    }
+  },
   "list_team_messages": {
     "description": "list team messages",
     "schema": {

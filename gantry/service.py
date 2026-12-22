@@ -80,7 +80,7 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
     READS |= {'get_unit_investigation','find_production_units','preview_unit_rework','get_unit_action'}
     READS.add('get_process_change')
     READS |= {'get_production_observation','describe_api','get_engineering_context','project_events','get_tool_revision',
-              'get_tool_inputs'}
+              'get_tool_inputs','list_station_requests'}
     READS |= {'connection_context', 'inspect_connection', 'connection_review'}
     READS |= {'get_team_proposal', 'get_bot_context', 'list_bot_memories', 'list_team_messages', 'connection_team_read'}
 

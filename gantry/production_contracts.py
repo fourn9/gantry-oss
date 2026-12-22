@@ -36,6 +36,8 @@ register('get_production_policy', {**PROJECT,'version':I}, PROJECT,
          'Read the declared design target and ordered inspection dependencies.')
 register('get_station_work', {**UNIT,'station':ID}, [*UNIT,'station'],
          'Read the current head and outstanding requests for this authenticated station and serial.')
+register('list_station_requests', {**PROJECT,'station':ID,**PAGE}, [*PROJECT,'station'],
+         'Discover actionable requests for this station only. Continue past empty pages while has_more is true.')
 OBSERVATION = {**UNIT, 'policy_version':I, 'station':ID, 'source_event_id':ID, 'stage':ID,
                'expected_head':NULL_ID, 'occurred_at':ID, 'process_revision':NULL_ID,
                'configuration':VALUES, 'conditions':CONDITIONS, 'touched':items(ID), 'results':items(RESULT)}

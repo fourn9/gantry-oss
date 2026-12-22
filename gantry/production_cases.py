@@ -10,6 +10,10 @@ def request_key(policy, head, stage):
     return 'retest_' + digest([policy['id'],head,stage])
 
 
+def queue_key(policy, station):
+    return 'queue_' + digest([policy['id'],station['id']])
+
+
 def lesson_key(oid, check_id):
     return 'finding_' + digest([oid,check_id])
 
@@ -178,10 +182,28 @@ class ProductionCasesMixin:
         key = request_key(policy,unit['head'],a['stage'])
         require(key not in s.get('production_requests',{}), 'conflict', 'Already requested on this basis')
         request = {**author,'id':key,'project_id':action['project_id'],'subject_id':action['id'],
+                   'profile':queue_key(policy,station),
                    'policy_id':policy['id'],'created_seq':s['seq']+1,'expected_head':unit['head'],
                    'unit':unit['unit'],'station':station['id'],'stage':a['stage'],'checks':checks,'status':'requested'}
         self._factory_activity(s,actor,fx,n,policy,'request',key,unit=unit['unit'],station=station['id'])
         return self._dev_save(s,fx,'production_requests',request)
+
+    def cmd_list_station_requests(self, s, actor, a, fx, n, con):
+        policy, station, _ = self._station(s,actor,a)
+        limit, cursor = a.get('limit',50), a.get('after',0)
+        rows = con.execute("SELECT id,created_seq FROM records WHERE collection='production_requests' "
+                           "AND profile=? AND created_seq>? ORDER BY created_seq,id LIMIT ?",
+                           (queue_key(policy,station),cursor,limit+1)).fetchall()
+        ready = []
+        for key, cursor in rows[:limit]:
+            req = s['production_requests'][key]
+            if req['status']!='requested' or req['policy_id']!=policy['id'] or req['station']!=station['id']:
+                continue
+            unit = s['production_units'][unit_key(a['project_id'],req['unit'])]
+            if req['expected_head']==unit['head'] and unit['policy_id']==policy['id']:
+                ready.append({k:req[k] for k in ('id','unit','stage','checks','expected_head','created_seq')})
+        return dict(policy_version=policy['version'],station=station['id'],items=ready,
+                    cursor=cursor,has_more=len(rows)>limit)
 
     @staticmethod
     def _station_requests(s, policy, station, unit):

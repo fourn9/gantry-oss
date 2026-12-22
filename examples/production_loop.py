@@ -95,7 +95,8 @@ class ExampleLine:
         self.report(unit,'rework',change=True)
         engineer.request_checks(plan['id'],expected_head=self.heads[unit],station='cell',
                                 stage='provisioning',key='retest-'+unit)
-        request, = self.station.station_work(self.pid,'cell',unit)['requests']
+        request, = self.station.station_requests(self.pid,'cell')['items']
+        assert request['unit']==unit and request['expected_head']==self.heads[unit]
         self.report(unit,'provisioning',request['checks'],request_id=request['id'])
         owner.call('confirm_unit_resolution',dict(action_id=plan['id'],expected_head=self.heads[unit],
             cause='Wrong profile installed for camera B',resolution='Updated profile to 1.5',

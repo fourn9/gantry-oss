@@ -77,6 +77,9 @@ class PlatformClient(_Surface):
     def station_work(self, project_id, station, unit):
         return self.call('get_station_work',dict(project_id=project_id,station=station,unit=unit))
 
+    def station_requests(self, project_id, station, *, after=0, limit=50):
+        return self.call('list_station_requests',dict(project_id=project_id,station=station,after=after,limit=limit))
+
     def report(self, observation, *, key=None):
         # Preserve the predecessor observed by the source. Never auto-rebase on retry.
         return self.call('record_production_event',observation,key or 'observation:'+digest(observation))

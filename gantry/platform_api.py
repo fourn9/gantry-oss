@@ -55,7 +55,7 @@ class PlatformMixin(ToolInputsMixin):
             row = by_project.setdefault(pid, {'resources':{},'partial':False})
             if table=='production_activity':
                 row['production'] = {k:obj[k] for k in ('id','kind','unit','reference','stage','policy_id',
-                                                        'process_change_id','signal_id') if k in obj}
+                                                        'process_change_id','process_revision','station','signal_id') if k in obj}
             if len(row['resources'])>=64:
                 row['partial'] = True
                 continue

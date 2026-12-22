@@ -236,6 +236,30 @@ class CaseFixtures(Line):
 
 
 class Cases(CaseFixtures):
+    def test_station_discovers_only_its_own_pending_requests(self):
+        options = dict(project_id=self.pid, station='bench',limit=1)
+        for unit in ('37','45','46'):
+            self.prepare(unit)
+            action = self.action(unit)
+            self.send(unit,'rework',touched=['configuration'])
+            self.call('request_unit_checks',action_id=action['id'],expected_head=self.heads[unit],
+                      station='bench',stage='provisioning',token=self.agent)
+        self.deny('unauthorized','list_station_requests',token=self.agent,**options)
+        self.deny('unauthorized','list_station_requests',project_id=self.pid,station='other')
+        self.send('37','rework',touched=['configuration'])
+        stale = self.call('list_station_requests',**options)
+        self.assertEqual(stale['items'],[])
+        self.assertTrue(stale['has_more'])
+        page = self.call('list_station_requests',after=stale['cursor'],**options)
+        self.assertEqual([r['unit'] for r in page['items']],['45'])
+        self.assertNotIn('hypothesis',page['items'][0])
+        self.send('45','provisioning',{'image':'pass','detect':'pass'},request_id=page['items'][0]['id'])
+        remaining = self.call('list_station_requests',project_id=self.pid,station='bench')
+        self.assertEqual([r['unit'] for r in remaining['items']],['46'])
+        self.call('configure_production',**{**self.policy,'expected_version':1})
+        self.assertEqual(self.call('list_station_requests',**options)['items'],[])
+        self.assertTrue(self.call('replay')['matched'])
+
     def test_failure_context_lessons_and_exact_scope(self):
         self.prepare('36',bad=False)
         earlier = self.resolve('12')

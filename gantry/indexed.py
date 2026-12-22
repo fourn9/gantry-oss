@@ -55,6 +55,8 @@ def schema(con):
       CREATE INDEX IF NOT EXISTS evidence_by_profile ON records(collection,state_id,profile,id);
       CREATE INDEX IF NOT EXISTS records_by_subject ON records(collection,subject_id,id);
       CREATE INDEX IF NOT EXISTS records_by_subject_recent ON records(collection,subject_id,created_seq DESC,id DESC);
+      CREATE INDEX IF NOT EXISTS station_request_queue ON records(profile,created_seq,id)
+        WHERE collection='production_requests';
       CREATE INDEX IF NOT EXISTS runner_measurements_by_state ON records(state_id,created_seq DESC,id DESC)
         WHERE collection='runner_measurements';
       CREATE INDEX IF NOT EXISTS runner_measurements_by_recipe ON records(session_id,subject_id)
