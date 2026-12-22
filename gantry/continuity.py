@@ -79,7 +79,10 @@ class ContinuityMixin:
         return state
 
     def cmd_get_development_state(self, s, actor, a, fx, n, con):
-        state = self._continuity_state(s, actor, a['state_id'])
+        return self._development_view(s,actor,a['state_id'],con,preview=True)
+
+    def _development_view(self, s, actor, state_id, con, *, preview):
+        state = self._continuity_state(s, actor, state_id)
         manifest = self._manifest(s, state['snapshot'])
         evaluations = []
         for item in s.get('dev_evaluations', {}).values():
@@ -103,7 +106,7 @@ class ContinuityMixin:
         diffs = []
         before = self._manifest(s, s['dev_states'][state['parents'][0]]['snapshot']) if state['parents'] else {}
         preview_budget = 262144
-        for path in sorted(set(before) | set(manifest)):
+        for path in sorted(set(before) | set(manifest)) if preview else ():
             left, right = before.get(path), manifest.get(path)
             if (left or {}).get('hash') == (right or {}).get('hash'): continue
             diff = {'path': path, 'before': (left or {}).get('hash'), 'after': (right or {}).get('hash'),

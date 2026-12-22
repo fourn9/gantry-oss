@@ -24,6 +24,8 @@ from .development import DevelopmentMixin
 from .continuity import ContinuityMixin
 from .product import ProductMixin
 from .production import ProductionMixin
+from .engineering_api import EngineeringMixin
+from .platform_api import PlatformMixin
 from .autonomy import AutonomyMixin
 
 
@@ -49,7 +51,7 @@ from .crew_setup import CrewSetupMixin
 from .crew_setup_jobs import CrewSetupJobsMixin
 
 
-class Service(ProductionMixin, BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixin, StudioMixin, DesignAssessmentMixin, BotWakeMixin, BotContinuityMixin, BotLearningMixin, ConnectionMixin, CrewOnboardingMixin, CrewCoordinationMixin, BotDevelopmentMixin, PersistentBotMixin, BotMixin, ReviewContextMixin, MentorJobsMixin, ChangeReviewMixin, ValidationMixin, EvidenceMixin, AutonomyMixin, ProductMixin, ContinuityMixin, DevelopmentMixin):
+class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixin, StudioMixin, DesignAssessmentMixin, BotWakeMixin, BotContinuityMixin, BotLearningMixin, ConnectionMixin, CrewOnboardingMixin, CrewCoordinationMixin, BotDevelopmentMixin, PersistentBotMixin, BotMixin, ReviewContextMixin, MentorJobsMixin, ChangeReviewMixin, ValidationMixin, EvidenceMixin, AutonomyMixin, ProductMixin, ContinuityMixin, DevelopmentMixin):
     READS = {"state", "design", "diff", "history", "impact", "open", "reviews", "why",
              "outcomes", "operations", "restore_artifact", "read_artifact_chunk", "verify", "work", "context", "events", "export", "identity", "review_context", "development_state", "mentor_context", "check_execution"}
 
@@ -77,6 +79,7 @@ class Service(ProductionMixin, BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixi
     READS |= {'get_production_policy', 'get_station_work', 'get_production_unit', 'production_timeline'}
     READS |= {'get_unit_investigation','find_production_units','preview_unit_rework','get_unit_action'}
     READS.add('get_process_change')
+    READS |= {'get_production_observation','describe_api','get_engineering_context','project_events','get_tool_revision'}
     READS |= {'connection_context', 'inspect_connection', 'connection_review'}
     READS |= {'get_team_proposal', 'get_bot_context', 'list_bot_memories', 'list_team_messages', 'connection_team_read'}
 
@@ -248,6 +251,7 @@ class Service(ProductionMixin, BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixi
                     "invalid_input", "Invalid intent")
             if intent["type"] == "inferred":
                 require(bool(intent.get("source")) and bool(intent.get("rule")), "invalid_input", "Inferred intent needs source and rule")
+            self._project_events(s,actor,command,effects)
             result = self.store.append(con, s, actor, command, effects, result,
                                        args.get("basis", {"seq": s["seq"]}), intent, notices,
                                        request={"key": key, "fingerprint": fp})

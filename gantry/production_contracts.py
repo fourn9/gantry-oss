@@ -76,3 +76,6 @@ register('record_process_rollout', {**PROCESS,'state_id':ID,'evaluation_id':ID,'
          [*PROCESS,'state_id','evaluation_id','process_revision','applied_at','artifact_revision','reason'],
          'Human attestation of an external process update after an applicable regression. Does not deploy.')
 register('get_process_change', PROCESS, PROCESS, 'Read evidence and descriptive before/after counts by actual process revision.')
+
+register('get_production_observation', {**PROJECT,'observation_id':ID}, [*PROJECT,'observation_id'],
+         'Read one original station report, its normalized configuration and any failure reference.')

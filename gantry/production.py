@@ -34,7 +34,8 @@ class ProductionMixin(ProductionCasesMixin, ProductionFeedbackMixin):
         validate_policy(a)
         for station in a['stations']:
             principal = self._dev_get(s, 'principals', station['member_id'])
-            require(principal['kind'] in {'human','service'} and principal.get('enabled', True),
+            require((principal['kind']=='human' or principal.get('service_role')=='service-station')
+                    and principal.get('enabled', True),
                     'unauthorized', 'Choose a current station principal or operator')
             self.zone_write(principal, s['product_projects'][pid]['zone'])
             self.allowed(principal,'record')
@@ -143,3 +144,9 @@ class ProductionMixin(ProductionCasesMixin, ProductionFeedbackMixin):
     def cmd_production_timeline(self, s, actor, a, fx, n, con):
         self._project(s, actor, a['project_id'])
         return page(s, con, 'production_observations', unit_key(a['project_id'],a['unit']), a)
+
+    def cmd_get_production_observation(self, s, actor, a, fx, n, con):
+        self._project(s,actor,a['project_id'])
+        event = self._dev_get(s,'production_observations',a['observation_id'])
+        require(event['project_id']==a['project_id'],'scope_denied','Observation belongs to another project')
+        return event

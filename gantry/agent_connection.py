@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from .client import validate_url
 from .model import require
+from .interfaces import ENGINEERING, APP
 
 READ_TOOLS = set('context reviews events project_details session_details product_overview identity get_development_state list_development_states development_state get_change_review list_change_reviews related_review_context get_review_team review_automation_status get_evidence_view query_evidence get_validation_plan state why impact open history outcomes design review_context list_artifact_files read_artifact_chunk read_artifact_batch restore_artifact'.split())
 READ_TOOLS.add('render_evidence_view')
@@ -72,3 +73,6 @@ PROFILES['developer'].add('request_process_regression')
 PROFILES['read-only'].update(PRODUCTION_READS)
 for _profile in ('developer','bot'):
     PROFILES[_profile].update(PRODUCTION_READS | PRODUCTION_WRITES)
+    PROFILES[_profile].update({'get_engineering_context','get_production_observation','get_tool_revision'})
+PROFILES['engineering'] = set(ENGINEERING)
+PROFILES['platform'] = set(APP)

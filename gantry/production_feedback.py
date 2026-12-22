@@ -120,19 +120,8 @@ class ProductionFeedbackMixin:
     def cmd_request_process_regression(self, s, actor, a, fx, n, con):
         proposal, policy, session = self._process_basis(s,actor,a)
         state = self._process_candidate(s,actor,proposal,a['state_id'])
-        output = a['verdict_file']
-        self._dev_paths([output])
-        require(output not in self._manifest(s,state['snapshot']) and in_scope(output,session['write_scope']),
-                'scope_denied', 'Verdict must be a new output within the delegated scope')
-        milestone = self._milestone(s,fx,n,session,'submission',proposal['title'],[state['id'],proposal['id']])
-        contract = dict(title=proposal['title'],input_snapshot=state['snapshot'],write_scope=[output],
-                        recipe=proposal['recipe'],recipe_hash=proposal['recipe_hash'],expected_outputs=[output],
-                        completion=dict(description=proposal['acceptance'],require_exit_zero=True,
-                                        required_files=[output],verdict_file=output),
-                        dependencies=[], hypothesis=proposal['acceptance'],rationale=proposal['rationale'],
-                        process_change_id=proposal['id'])
-        result = self._propose_development_contract(s,actor,dict(session_id=session['id'],milestone_id=milestone['id'],
-                   input_state=state['id'],evidence=[state['id'],proposal['id']],contract=contract),fx,n,con)
+        result = self._request_verdict(s,actor,session,state,proposal,a['verdict_file'],fx,n,con,
+                                       process_id=proposal['id'])
         self._factory_activity(s,actor,fx,n,policy,'regression',result['id'],process_change_id=proposal['id'])
         return result
 

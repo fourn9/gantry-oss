@@ -19,6 +19,7 @@ from .incident import UNKNOWN, investigated_source, project_incident
 
 class ProductMixin:
     def _project(self, s, actor, pid):
+        require('project_ids' not in actor or pid in actor['project_ids'], 'scope_denied', 'Project not delegated')
         p = self._dev_get(s, 'product_projects', pid)
         self.zone_write(actor, p['zone'])
         return p

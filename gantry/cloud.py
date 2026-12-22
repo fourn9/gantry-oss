@@ -41,7 +41,7 @@ def provision(root,slug,owner):
             'workspace_path':'/w/'+slug+'/','feedback':'off','inference':'not configured'}
 
 
-def make_request(member,ledger_id,role,zones,token_path,request_path):
+def make_request(member,ledger_id,role,zones,token_path,request_path,project_ids=None):
     from .membership import REQUEST
     from .contracts import validate
     identifier(member);identifier(ledger_id)
@@ -51,6 +51,10 @@ def make_request(member,ledger_id,role,zones,token_path,request_path):
     token=secrets.token_urlsafe(32)
     request={'member_id':member,'ledger_id':ledger_id,'role':role,'zones':zones,
              'token_hash':token_hash(token),'valid_until':int(time.time()*1000)+86400000}
+    require(bool(project_ids)==(role=='service-platform'), 'invalid_input',
+            'Use --project only with service-platform and specify at least one project')
+    if project_ids:
+        request['project_ids']=project_ids
     validate(request,REQUEST)
     for p in (token_path,request_path):p.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     with os.fdopen(os.open(token_path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'w') as f:
@@ -128,6 +132,7 @@ def main():
     p=sub.add_parser('request');p.add_argument('--member',required=True);p.add_argument('--ledger-id',required=True)
     from .membership import ROLES
     p.add_argument('--role',choices=ROLES,default='contributor');p.add_argument('--zone',action='append',required=True)
+    p.add_argument('--project',action='append',help='Required for service-platform. Repeat per authorized project.')
     p.add_argument('--output-token',required=True);p.add_argument('--output-request',required=True)
     sub.add_parser('members')
     p=sub.add_parser('grant');p.add_argument('--request',required=True);p.add_argument('--fingerprint',required=True)
@@ -139,7 +144,7 @@ def main():
     a=parser.parse_args()
     try:
         if a.command=='provision':result=provision(a.root,a.workspace,a.owner)
-        elif a.command=='request':result=make_request(a.member,a.ledger_id,a.role,a.zone,a.output_token,a.output_request)
+        elif a.command=='request':result=make_request(a.member,a.ledger_id,a.role,a.zone,a.output_token,a.output_request,a.project)
         elif a.command=='backup':result=backup(a.data,a.destination)
         elif a.command=='restore':result=restore(a.source,a.root,a.workspace)
         else:
