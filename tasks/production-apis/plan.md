@@ -17,4 +17,6 @@ Untrusted adapter fields, files and model outputs cross the API boundary. Protec
 
 ## Verification
 
+Also applied the pinned frontend UI, accessibility, browser testing and debugging skills to the Studio slice. Keep public source and anonymous fixtures separate from local verification output.
+
 Tests before implementation for each slice in todo.md. Use Python 3.12 unittest, local loopback HTTP, stdio MCP, temporary ledgers, the repository JS tests, security checks and a packaged build. Regenerate docs/api-contracts.json from Service. Check diffs and working tree. Record what was exercised separately from untested physical and model behavior. No release or remote changes.
