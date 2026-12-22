@@ -23,6 +23,7 @@ def token_hash(token):
 from .development import DevelopmentMixin
 from .continuity import ContinuityMixin
 from .product import ProductMixin
+from .production import ProductionMixin
 from .autonomy import AutonomyMixin
 
 
@@ -48,7 +49,7 @@ from .crew_setup import CrewSetupMixin
 from .crew_setup_jobs import CrewSetupJobsMixin
 
 
-class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixin, StudioMixin, DesignAssessmentMixin, BotWakeMixin, BotContinuityMixin, BotLearningMixin, ConnectionMixin, CrewOnboardingMixin, CrewCoordinationMixin, BotDevelopmentMixin, PersistentBotMixin, BotMixin, ReviewContextMixin, MentorJobsMixin, ChangeReviewMixin, ValidationMixin, EvidenceMixin, AutonomyMixin, ProductMixin, ContinuityMixin, DevelopmentMixin):
+class Service(ProductionMixin, BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixin, StudioMixin, DesignAssessmentMixin, BotWakeMixin, BotContinuityMixin, BotLearningMixin, ConnectionMixin, CrewOnboardingMixin, CrewCoordinationMixin, BotDevelopmentMixin, PersistentBotMixin, BotMixin, ReviewContextMixin, MentorJobsMixin, ChangeReviewMixin, ValidationMixin, EvidenceMixin, AutonomyMixin, ProductMixin, ContinuityMixin, DevelopmentMixin):
     READS = {"state", "design", "diff", "history", "impact", "open", "reviews", "why",
              "outcomes", "operations", "restore_artifact", "read_artifact_chunk", "verify", "work", "context", "events", "export", "identity", "review_context", "development_state", "mentor_context", "check_execution"}
 
@@ -73,6 +74,7 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
     READS |= {'get_change_review', 'list_change_reviews'}
     READS |= {'automation_status', 'get_analysis'}
     READS |= {'product_overview', 'project_details', 'session_details', 'get_signal'}
+    READS |= {'get_production_policy', 'get_station_work', 'get_production_unit', 'production_timeline'}
     READS |= {'connection_context', 'inspect_connection', 'connection_review'}
     READS |= {'get_team_proposal', 'get_bot_context', 'list_bot_memories', 'list_team_messages', 'connection_team_read'}
 
@@ -481,6 +483,8 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
         validate_entry(kind, data); self.zone_write(actor, zone)
         require(zone in s["entries"] and s["entries"][zone]["type"] == "zone", "invalid_input", "Unknown zone")
         eid = a.get("id") or uid(kind)
+        require(not s.get("product_signals", {}).get(eid, {}).get('production_event_id'),
+                "invalid_input", "Station observations are immutable")
         old = s["entries"].get(eid)
         require(not old or old["type"] == kind, "invalid_input", "Entry type cannot change")
         if old:

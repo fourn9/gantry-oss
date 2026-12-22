@@ -180,6 +180,7 @@ class ProductMixin:
 
     def cmd_ingest_signal(self, s, actor, a, fx, n, con):
         self.allowed(actor, 'record'); item = self._integration(s, actor, a['integration_id'])
+        require(not a['source_event_id'].startswith('production:'), 'invalid_input', 'Reserved station event namespace')
         require(item['enabled'] and item['provider'] == 'monitoring', 'mode_disabled', 'Monitoring intake is disabled')
         require(len(canonical(a)) < 256000, 'invalid_input', 'Signal exceeds 256 KB; upload logs separately')
         p = self._project(s, actor, item['project_id'])

@@ -4,7 +4,7 @@ import re
 from .contracts import register,S,I,A
 from .model import require,identifier,digest
 
-ROLES=['reader','contributor','agent-developer','agent-reviewer','agent-bot']
+ROLES=['reader','contributor','agent-developer','agent-reviewer','agent-bot','service-station']
 REQUEST={'type':'object','properties':{'member_id':S,'ledger_id':S,'token_hash':S,
     'role':{'enum':ROLES},'zones':{'type':'array','minItems':1,'maxItems':32,'items':S},'valid_until':I},
     'required':['member_id','ledger_id','token_hash','role','zones','valid_until'],'additionalProperties':False}
@@ -63,6 +63,10 @@ class MembershipMixin:
         if agent:
             from .agent_connection import PROFILES
             data['allowed_commands']=sorted(PROFILES[r['role'].removeprefix('agent-')])
+        if r['role'] == 'service-station':
+            require(not sessions, 'scope_denied', 'Station credentials cannot join development sessions')
+            data.update(kind='service', permissions=['read','record'],
+                        allowed_commands=['identity', 'get_station_work', 'record_production_event'])
         if 'expires_at' in a:
             require(a['expires_at']>self.clock(),'expired','Credential expiry must be in the future')
             data['expires_at']=a['expires_at']
