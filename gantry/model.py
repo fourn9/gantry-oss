@@ -55,7 +55,7 @@ DEVELOPMENT_TABLES += ("dev_states", "dev_changes", "dev_shares", "dev_evaluatio
 DEVELOPMENT_TABLES += ("product_projects", "product_integrations", "product_signals", "product_uploads",
                        "product_sessions", "product_notes", "product_workers")
 DEVELOPMENT_TABLES += ("automation_policies", "analysis_runs", "signal_assessments")
-DEVELOPMENT_TABLES += ("evidence_views", "validation_maps", "validation_plans")
+DEVELOPMENT_TABLES += ("runner_measurements", "evidence_views", "validation_maps", "validation_plans")
 DEVELOPMENT_TABLES += ("review_teams", "change_reviews", "review_heads", "review_responses", "review_lessons")
 DEVELOPMENT_TABLES += ("review_automation", "mentor_jobs")
 DEVELOPMENT_TABLES += ('agent_connections', 'connection_operations')
@@ -70,6 +70,11 @@ DEVELOPMENT_TABLES += ('studio_threads', 'studio_messages', 'studio_notification
 DEVELOPMENT_TABLES += ('onboardings', 'crew_setups')
 DEVELOPMENT_TABLES += ('crew_setup_hosts', 'crew_setup_jobs')
 DEVELOPMENT_TABLES += ('studio_bot_requests', 'bot_handoffs')
+DEVELOPMENT_TABLES += ('production_policy_heads', 'production_policies', 'production_units',
+                       'production_observations', 'production_activity', 'production_faults')
+DEVELOPMENT_TABLES += ('production_actions','production_requests','production_lessons')
+DEVELOPMENT_TABLES += ('process_changes','process_rollouts','production_samples')
+DEVELOPMENT_TABLES += ('tool_revisions','tool_heads','tool_bundles','project_activity')
 MANAGED = {"goal", "requirement", "design_document", "subsystem", "part_spec", "bom",
            "validation_plan", "unit", "zone", "interface", "policy", "principal", "relation"}
 RECORDED = {"hardware_rev", "software_version", "checkpoint", "calibration", "configuration",

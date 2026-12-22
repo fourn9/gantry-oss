@@ -211,15 +211,22 @@ def collect(destination, target, replace_report_sha256=None):
             require(existing==raw or (name==check['report'] and replace_report_sha256 is not None
                     and hashlib.sha256(existing).hexdigest()==replace_report_sha256),
                     'conflict','Existing evidence differs; use a new candidate or approve the previous report hash')
-    # Recoverable, idempotent local writes; each file is atomically replaced.
-    import tempfile
-    for name,raw in copies.items():
-        p=target/name; p.parent.mkdir(parents=True,exist_ok=True)
-        fd,tmp=tempfile.mkstemp(prefix='.gantry-collect-',dir=p.parent)
-        try:
-            with os.fdopen(fd,'wb') as f: f.write(raw); f.flush(); os.fsync(f.fileno())
-            os.replace(tmp,p)
-        finally:
-            if os.path.exists(tmp): os.unlink(tmp)
+    for name, raw in copies.items():
+        write_evidence_file(target/name, raw)
     return {'evidence_path':prefix,'report':check['report'],'evaluation':receipt['evaluation'],
             'state_id':receipt['intent']['state_id'],'adoption':'unadopted'}
+
+
+def write_evidence_file(path, raw):
+    """Publish already-validated evidence bytes atomically in its selected directory."""
+    import tempfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix='.gantry-collect-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)

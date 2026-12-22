@@ -20,3 +20,45 @@ export function verificationPlans(detail){
  const data=detail.verification_plans;if(!data?.items?.length)return '';
  return `<details class="studio-context studio-evidence"><summary>Verification plans (${data.items.length})</summary><p class="studio-small">A plan is not an execution result. Checks above show results on the selected version.</p>${data.items.map(({result:p})=>`<details><summary>${e(p.question||p.purpose||'Verification plan')} · ${e(p.status)}</summary><p>${e(p.purpose)}</p><p class="studio-small">${p.input_state===detail.selected.state.id?'Selected version':'Previous / other version'} · ${e(short(p.input_state||''))} · Tool: ${e(p.tool?.name||'Unavailable')}</p>${array(p.checks).length?list(p.checks.filter(c=>c&&typeof c==='object').map(c=>c.id+' · '+c.scope)):''}${array(p.missing).length?list(p.missing):''}${array(p.assumptions).length?`<p class="studio-small">Assumptions</p>${list(p.assumptions)}`:''}<dl class="context-list">${['pass','fail','unknown'].map(k=>`<dt>${e(k)}</dt><dd>${e(p.next_steps?.[k]||'Not recorded')}</dd>`).join('')}</dl></details>`).join('')}${data.partial?'<p class="studio-small">Partial plan history. Retrieve full task action records through the API.</p>':''}</details>`;
 }
+
+export function versionMeasurements(selected){
+ const plan=selected.measurement_plan;
+ return plan?.target_state_id===selected.state.id && (plan.items?.length || plan.partial)?plan:null;
+}
+
+export function measurementLabel(selected){
+ const plan=versionMeasurements(selected);
+ if(!plan)return '';
+ const items=array(plan.items);
+ const reusable=items.filter(item=>item.applicability==='reusable').length;
+ const parts=[reusable && `${reusable} reusable`,items.length-reusable && `${items.length-reusable} to check`,plan.partial && 'partial history'].filter(Boolean);
+ return ['Measurements',...parts].join(' · ');
+}
+
+export function measurementReview(detail,sourceURL){
+ const plan=versionMeasurements(detail.selected);
+ if(!plan)return '';
+ const rows=array(plan.items).map(item=>{
+   const source=item.source_state_id;
+   const label=source===plan.target_state_id?'This version':source?short(source):'';
+   const sourceLink=source && detail.versions?.some(version=>version.id===source)
+     ? `<a href="#${e(sourceURL(detail.work.id,source))}">${e(label)}</a>` : e(label);
+   const samples=array(item.comparisons).filter(row=>row.observation).map(row=>
+     `<small>${e(row.criterion.metric)} · ${e(row.observation.value)} ${e(row.observation.unit)}</small>`).join('');
+   const changes=array(item.changes).map(row=>`<li>${e(row.path)} <code title="${e(row.before||'')}">${e(row.before?short(row.before):'missing')}</code> → <code title="${e(row.after||'')}">${e(row.after?short(row.after):'missing')}</code></li>`).join('');
+   const reasons=array(item.reasons).map(reason=>e(String(reason).replaceAll('_',' '))).join(' · ');
+   const inputs=Object.entries(item.inputs||{}).map(([path,hash])=>`<li>${e(path)} <code title="${e(hash)}">${e(short(hash))}</code></li>`).join('');
+   const evaluator=item.bindings?.evaluator;
+   const reusable=item.applicability==='reusable';
+   return `<tr><td>${e(item.check_id)}${sourceLink?`<small>Source · ${sourceLink}</small>`:''}</td>
+     <td><strong>${reusable?'Reuse measurement':source?'Run again':'Run check'}</strong>${reusable?samples:''}
+     <details><summary>Evidence</summary>${item.action?`<p>${e(item.action)}</p>`:''}
+     ${reasons?`<small>${reasons}</small>`:''}${changes?`<ul>${changes}</ul>`:''}
+     ${item.status?`<small>Source result: ${e(item.status)}</small>`:''}${reusable?'':samples}
+     ${evaluator?.name?`<small>Evaluator: ${e(evaluator.name)} ${e(evaluator.version||'')}</small>`:''}
+     ${inputs?`<details><summary>Recorded inputs</summary><ul>${inputs}</ul></details>`:''}
+     ${array(item.limitations).map(value=>`<small>${e(value)}</small>`).join('')}</details></td></tr>`;
+ }).join('');
+ return `<section class="studio-context" aria-label="Runner measurements">${rows?`<table class="studio-checks"><thead><tr><th>Runner measurement</th><th>Action for this version</th></tr></thead><tbody>${rows}</tbody></table>`:''}
+   ${plan.partial?'<p class="studio-small">Partial measurement history. Additional checks may be needed.</p>':''}</section>`;
+}

@@ -1,0 +1,130 @@
+"""Gantry HTTP clients. Use one credential per principal. No model or cloud SDK required."""
+import base64
+from pathlib import Path
+
+from .client import Client
+from .interfaces import SURFACES
+from .model import digest, require
+
+
+class _Surface(Client):
+    @property
+    def prefix(self):
+        return '/v1/'+self.surface+'/'
+
+    def call(self, command, arguments=None, key=None):
+        from .service import Service
+        require(command in SURFACES[self.surface],'not_found','Operation unavailable on this API')
+        require(command in Service.READS or isinstance(key,str) and 1<=len(key)<=200,
+                'invalid_input','A stable idempotency key is required for writes')
+        return super().call(command,arguments,key)
+
+    def describe(self, operation=None):
+        payload = {'surface':self.surface}
+        if operation:
+            payload['operation'] = operation
+        return self.call('describe_api',payload)
+
+    def unit(self, project_id, unit):
+        return self.call('get_production_unit',dict(project_id=project_id,unit=unit))
+
+    def observation(self, project_id, observation_id):
+        return self.call('get_production_observation',dict(project_id=project_id,observation_id=observation_id))
+
+    def tool_inputs(self, project_id, snapshot):
+        return self.call('get_tool_inputs',dict(project_id=project_id,snapshot=snapshot))
+
+    def context(self, state_id, *, baseline_state_id=None):
+        args = {'state_id':state_id}
+        if baseline_state_id:
+            args['baseline_state_id'] = baseline_state_id
+        return self.call('get_engineering_context',args)
+
+
+class EngineeringClient(_Surface):
+    """Direct agent use. Propose checks here. Execute approved recipes with a separate Runner."""
+    surface = 'engineering'
+
+    def investigate(self, project_id, unit, check_id, **options):
+        return self.call('get_unit_investigation',dict(project_id=project_id,unit=unit,check_id=check_id,**options))
+
+    def preview(self, project_id, unit, *, expected_head, policy_version, changes, touched):
+        return self.call('preview_unit_rework',dict(project_id=project_id,unit=unit,expected_head=expected_head,
+                         policy_version=policy_version,changes=changes,touched=touched))
+
+    def propose_action(self, investigation, *, key, **plan):
+        failure = investigation['failure']
+        return self.call('propose_unit_action',dict(project_id=failure['project_id'],unit=failure['unit'],
+            failure_id=failure['id'],expected_head=investigation['current']['head'],
+            check_id=investigation['check_id'],**plan),key)
+
+    def request_checks(self, action_id, *, expected_head, station, stage, key):
+        return self.call('request_unit_checks', dict(action_id=action_id,expected_head=expected_head,
+                                                  station=station,stage=stage),key)
+
+    def request_check(self, state_id, *, recipe, recipe_hash, verdict_file, title, rationale, acceptance, key):
+        return self.call('request_engineering_check',dict(state_id=state_id,recipe=recipe,recipe_hash=recipe_hash,
+                         verdict_file=verdict_file,title=title,rationale=rationale,acceptance=acceptance),key)
+
+
+class PlatformClient(_Surface):
+    """For application, operator, station or Runner clients using distinct credentials."""
+    surface = 'platform'
+
+    def configure_production(self, policy, *, key):
+        return self.call('configure_production',policy,key)
+
+    def station_work(self, project_id, station, unit):
+        return self.call('get_station_work',dict(project_id=project_id,station=station,unit=unit))
+
+    def station_requests(self, project_id, station, *, after=0, limit=50):
+        return self.call('list_station_requests',dict(project_id=project_id,station=station,after=after,limit=limit))
+
+    def report(self, observation, *, key=None):
+        # Preserve the predecessor observed by the source. Never auto-rebase on retry.
+        return self.call('record_production_event',observation,key or 'observation:'+digest(observation))
+
+    def submit_revision(self, project_id, source, object_id, revision, expected_revision, files, *,
+                        category, summary, key=None):
+        args = dict(project_id=project_id,source=source,object_id=object_id,revision=revision,
+                    expected_revision=expected_revision,category=category,summary=summary,
+                    files={path:base64.b64encode(content).decode('ascii') for path,content in files.items()})
+        return self.call('submit_tool_revision',args,key or 'tool:'+digest(args))
+
+    def events(self, project_id, *, after=0, limit=50):
+        return self.call('project_events',dict(project_id=project_id,after=after,limit=limit))
+
+    def compose(self, project_id, mounts, *, freshness, summary, key):
+        inputs = [dict(mount=k,revision_id=v) for k,v in sorted(mounts.items())]
+        return self.call('compose_tool_inputs',dict(project_id=project_id,inputs=inputs,
+                         freshness=freshness,summary=summary),key)
+
+    def consume(self, project_id, cursor_file, handler, *, limit=50):
+        """One bounded page, at least once. Deduplicate side effects by event ID."""
+        import os
+        from .project_connect import locked, load, save
+        path = Path(cursor_file).absolute()
+        require(path.parent.is_dir() and not path.parent.is_symlink() and path.parent.stat().st_uid==os.getuid()
+                and path.parent.stat().st_mode & 0o077 == 0 and not path.is_symlink(),
+                'scope_denied','Use an existing private cursor directory and a regular cursor file')
+        access = self.describe()
+        owner = dict(ledger_id=access['ledger_id'],caller=access['caller'],project_id=project_id)
+        with locked(str(path)+'.lock'):
+            checkpoint = load(path) if path.exists() else {'owner':owner,'cursor':0}
+            require(isinstance(checkpoint,dict) and checkpoint.get('owner')==owner and
+                    type(checkpoint.get('cursor')) is int and checkpoint['cursor']>=0,
+                    'scope_denied','Cursor belongs to another consumer or is invalid')
+            batch = self.events(project_id,after=checkpoint['cursor'],limit=limit)
+            for event in batch['items']:
+                seq = event['created_seq']
+                require(event['project_id']==project_id and seq>checkpoint['cursor'],
+                        'integrity_error','Unexpected or out-of-order project event')
+                handler(event)
+                checkpoint['cursor'] = seq
+                save(path,checkpoint)
+            return dict(processed=len(batch['items']),cursor=checkpoint['cursor'],has_more=batch['has_more'])
+
+    def run_check(self, contract_id, recipes, journal_dir, *, interval=.25):
+        """Run only an operator-provided local recipe matching the contract. POSIX Runner."""
+        from .runner import run_contract
+        return run_contract(self,contract_id,recipes,journal_dir,interval)

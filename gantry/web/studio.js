@@ -1,3 +1,4 @@
+import {requirementReviewForm,reviewArgs,formCommand} from './studio_incident.js';
 import {related as relatedView} from './studio_library_views.js';
 import {createLibraryUI} from './studio_library_ui.js';
 import {createStudioLayout} from './studio_layout.js';
@@ -18,6 +19,9 @@ export function createStudio({api,modal,toast,fail}){
   const handles=()=>['studio','studio-work','studio-inbox','studio-recent','studio-start','studio-crew'].includes(route()[0]||'studio');
   const a=view.action;
   const activity=createActivityMonitor({api,notice:text=>{const el=$('#studio-live-notice');if(el){el.hidden=!text;el.querySelector('span').textContent=text;}}});
+  function monitorWork(value){
+    activity.set('studio_work',{work_id:value.work.id,state_id:value.selected.state.id,activity_only:true},value);
+  }
   function reset(){library.reset();layout.leave();onboarding?.leave();crewSetup?.leave();activity.clear();viewEpoch++;artifactEpoch++;disposeMesh();cache.clear();drafts.clear();cameras.clear();overview=detail=undefined;recent=[];lastWork='';relatedPanel=false;conversation=null;threadDetail=null;draft='';mentions=[];}
   function disposeMesh(){if(mesh){if(mesh.camera)cameras.set(meshKey,mesh.camera());mesh.destroy();mesh=null;while(cameras.size>50)cameras.delete(cameras.keys().next().value);}}
   function chooseFile(path){node=componentForFile(project,path)||node;sidebar();$('#breadcrumb').innerHTML=view.projectHeader(project,node,'work',detail.selected.state.id);file=path;selectedPart=path;selectConversation(null);threadDetail=null;drawWork();}
@@ -63,9 +67,9 @@ export function createStudio({api,modal,toast,fail}){
         if(value.selected.state.id!==parts[4])value=await api('studio_work',{work_id:value.work.id,state_id:parts[4]});if(current!==viewEpoch||!handles())return;
       }
       if(lastWork!==value.work.id){conversation=null;threadDetail=null;draft='';mentions=[];tab='cad';compare=false;file='';selectedPart='';lastWork=value.work.id;relatedPanel=false;}
-      detail=value;activity.set('studio_work',{work_id:value.work.id,activity_only:true},value);project=overview.projects.find(p=>p.id===detail.work.project_id);node=directNode||null;if(value.selected.state.hierarchy)project={...project,hierarchy:value.selected.state.hierarchy};
+      detail=value;monitorWork(value);project=overview.projects.find(p=>p.id===detail.work.project_id);node=directNode||null;if(value.selected.state.hierarchy)project={...project,hierarchy:value.selected.state.hierarchy};
       recent=[detail.work,...recent.filter(w=>w.id!==detail.work.id)].slice(0,30);
-      if(kind==='studio-work'&&parts[3]){const thread=value.threads.find(t=>t.id===parts[3]);threadDetail=null;if(thread){tab=thread.anchor.kind==='code'||codeFile(thread.anchor.path||'')?'code':'cad';file=thread.anchor.path||'';selectedPart=thread.anchor.part||'';selectConversation({anchor:thread.anchor,state_id:thread.state_id,thread_id:thread.id});}}
+      if(kind==='studio-work'&&parts[3]){const thread=value.threads.find(t=>t.id===parts[3]);threadDetail=null;if(thread){tab=thread.anchor.kind==='requirement'?'checks':thread.anchor.kind==='code'||codeFile(thread.anchor.path||'')?'code':'cad';file=thread.anchor.path||'';selectedPart=thread.anchor.part||'';selectConversation({anchor:thread.anchor,state_id:thread.state_id,thread_id:thread.id});}}
       if(conversation&&conversation.state_id!==value.selected.state.id&&!(kind==='studio-work'&&parts[3])){selectConversation(null);threadDetail=null;}
       if(directNode){const scoped=Object.keys(value.selected.manifest).find(path=>componentForFile(project,path)?.id===directNode.id);if(scoped){file=scoped;selectedPart=scoped;tab=codeFile(scoped)?'code':'cad';}}
       node=node||componentForFile(project,file)||(priorSelection.work===value.work.id&&priorSelection.project===project?.id?project.hierarchy.find(n=>n.id===priorSelection.component):null)||project?.hierarchy.find(n=>n.id===value.work.components?.[0]?.id);
@@ -83,7 +87,7 @@ export function createStudio({api,modal,toast,fail}){
     if(['files','requirements'].includes(parts[3])){$('#breadcrumb').innerHTML=view.projectHeader(project,node,parts[3]);await library.render(project,node,parts);return;}
     if(directNode){const fileParts=[...parts];fileParts[3]='files';$('#breadcrumb').innerHTML=view.projectHeader(project,node,'files',parts[4]);await library.render(project,node,fileParts);return;}
     $('#breadcrumb').innerHTML=view.projectHeader(project,node,'work',parts[4]);
-    $('#main').innerHTML='<div class="studio-list-tools">'+a('new-work','New work')+'</div>'+view.workList(relatedWorks(overview.works,project.id,node?.id,project.hierarchy))+(overview.next?a('more-work','Load more work',overview.next,'class="studio-more"'):'');
+    $('#main').innerHTML='<div class="studio-list-tools">'+a('new-work','New work')+view.link('inbox/'+encodeURIComponent(project.id),'Field reports')+(project.production_version?view.link('production/'+encodeURIComponent(project.id),'Production'):'')+'</div>'+view.workList(relatedWorks(overview.works,project.id,node?.id,project.hierarchy))+(overview.next?a('more-work','Load more work',overview.next,'class="studio-more"'):'');
     layout.mount();
   }
   function workSwitcher(){
@@ -171,7 +175,7 @@ export function createStudio({api,modal,toast,fail}){
     if(!current())return;
     const old=conversation&&conversation.state_id!==sid?await api('studio_work',{work_id:wid,state_id:conversation.state_id}):null;
     if(!current())return;
-    remember();detail=value;threadDetail=old;activity.set('studio_work',{work_id:wid,activity_only:true},value);drawWork();
+    remember();detail=value;threadDetail=old;monitorWork(value);drawWork();
   }
   async function share(){
     const epoch=viewEpoch,wid=detail.work.id,selectedId=detail.selected.state.id;
@@ -215,6 +219,14 @@ export function createStudio({api,modal,toast,fail}){
     'open-thread':id=>{const t=detail.discussion_index.find(t=>t.id===id);if(!t)return;$('#dialog').close();const url='#'+view.workURL(detail.work.id,t.state_id,t.id);if(location.hash===url)return render();location.hash=url;},
     changes:()=>modal('Changed files',`<p>Compared with the previous checkpoint.</p><div class="studio-share-files">${detail.selected.diffs.map(d=>`<div><span>${e(d.path)}</span><span>${e(d.kind)}</span></div>`).join('')||'<p>No file changes in this checkpoint.</p>'}</div>`,null),
     'download-file':async path=>download(path.split('/').pop(),await bytes(downloadState,path,32*1024*1024),'application/octet-stream'),
+    'requirement-review':()=>{
+      const shown=detail,save=formCommand(api,'studio_record_requirement_review');
+      modal('Record integration finding',requirementReviewForm(shown),async form=>{
+        const args=reviewArgs(shown,Object.fromEntries(new FormData(form)));
+        await save(args);
+        toast('Finding recorded on the shared version');await loadUpdates();
+      },'Save finding');
+    },
     'import-help':()=>modal('Connect / continue',view.connectionInstructions(detail,location.origin+location.pathname.replace(/\/$/,'')),null),
     details:()=>modal('Saved version',`<dl class="context-list"><dt>State</dt><dd>${e(detail.selected.state.id)}</dd><dt>Checkpoint note</dt><dd>${e(detail.selected.state.summary)}</dd><dt>Shared update notes</dt><dd>${e((detail.versions.find(v=>v.id===detail.selected.state.id)?.notes||[]).join(' · ')||'No note')}</dd><dt>Snapshot</dt><dd>${e(detail.selected.state.snapshot)}</dd><dt>Work</dt><dd>${e(detail.selected.status.work)}</dd><dt>Sharing</dt><dd>${e(detail.selected.status.sharing)}</dd><dt>Verification</dt><dd>${e(detail.selected.status.verification)}</dd><dt>Adoption</dt><dd>${e(detail.selected.status.adoption)}</dd><dt>Not captured</dt><dd>${e(detail.capture.missing.join(', ')||'No omissions declared')}</dd></dl><p>Restore this saved version into a new directory:</p><pre>gantry restore-development-state ${e(detail.selected.state.id)} --destination ./continued-work --key resume-unique-key</pre>${view.workspaceContext(detail.selected)}${view.link('session/'+detail.work.session_id,'Open execution and review tools')}`,null),
     'more-work':async cursor=>{const epoch=viewEpoch;const next=await api('studio_overview',{after:cursor});if(epoch!==viewEpoch)return;overview.works.push(...next.works);overview.next=next.next;const list=$('.studio-worklist');if(list)list.outerHTML=view.workList(relatedWorks(overview.works,project.id,node?.id,project.hierarchy));document.querySelector('[data-studio=more-work]')?.remove();if(next.next)$('#main').insertAdjacentHTML('beforeend',a('more-work','Load more work',next.next,'class="studio-more"'));},
@@ -243,7 +255,7 @@ export function createStudio({api,modal,toast,fail}){
       if(draft===body){draft='';mentions=[];}const fresh=await api('studio_work',{work_id:wid,state_id:target.state_id});
       if(!sameTarget())return;
       if(target.state_id===detail.selected.state.id)detail=fresh;else{threadDetail=fresh;detail={...detail,discussion_index:fresh.discussion_index,activity_token:fresh.activity_token};}
-      activity.set('studio_work',{work_id:wid,activity_only:true},fresh);
+      monitorWork(detail);
       conversation.thread_id=result.thread_id;remember();await drawWork();toast('Comment saved');
     }catch(err){if(sameTarget()&&$('#studio-comment-error'))$('#studio-comment-error').textContent=err.message;else fail(err);}finally{submit.disabled=false;}
   });

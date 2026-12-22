@@ -23,6 +23,9 @@ def token_hash(token):
 from .development import DevelopmentMixin
 from .continuity import ContinuityMixin
 from .product import ProductMixin
+from .production import ProductionMixin
+from .engineering_api import EngineeringMixin
+from .platform_api import PlatformMixin
 from .autonomy import AutonomyMixin
 
 
@@ -48,7 +51,7 @@ from .crew_setup import CrewSetupMixin
 from .crew_setup_jobs import CrewSetupJobsMixin
 
 
-class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixin, StudioMixin, DesignAssessmentMixin, BotWakeMixin, BotContinuityMixin, BotLearningMixin, ConnectionMixin, CrewOnboardingMixin, CrewCoordinationMixin, BotDevelopmentMixin, PersistentBotMixin, BotMixin, ReviewContextMixin, MentorJobsMixin, ChangeReviewMixin, ValidationMixin, EvidenceMixin, AutonomyMixin, ProductMixin, ContinuityMixin, DevelopmentMixin):
+class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixin, StudioMixin, DesignAssessmentMixin, BotWakeMixin, BotContinuityMixin, BotLearningMixin, ConnectionMixin, CrewOnboardingMixin, CrewCoordinationMixin, BotDevelopmentMixin, PersistentBotMixin, BotMixin, ReviewContextMixin, MentorJobsMixin, ChangeReviewMixin, ValidationMixin, EvidenceMixin, AutonomyMixin, ProductMixin, ContinuityMixin, DevelopmentMixin):
     READS = {"state", "design", "diff", "history", "impact", "open", "reviews", "why",
              "outcomes", "operations", "restore_artifact", "read_artifact_chunk", "verify", "work", "context", "events", "export", "identity", "review_context", "development_state", "mentor_context", "check_execution"}
 
@@ -73,6 +76,11 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
     READS |= {'get_change_review', 'list_change_reviews'}
     READS |= {'automation_status', 'get_analysis'}
     READS |= {'product_overview', 'project_details', 'session_details', 'get_signal'}
+    READS |= {'get_production_policy', 'get_station_work', 'get_production_unit', 'production_timeline'}
+    READS |= {'get_unit_investigation','find_production_units','preview_unit_rework','get_unit_action'}
+    READS.add('get_process_change')
+    READS |= {'get_production_observation','describe_api','get_engineering_context','project_events','get_tool_revision',
+              'get_tool_inputs','list_station_requests'}
     READS |= {'connection_context', 'inspect_connection', 'connection_review'}
     READS |= {'get_team_proposal', 'get_bot_context', 'list_bot_memories', 'list_team_messages', 'connection_team_read'}
 
@@ -208,6 +216,8 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
                 last_seq = con.execute("SELECT COALESCE(MAX(seq),0) FROM events").fetchone()[0]
                 s = self.store.state(con, last_seq)
             actor = self._authenticate(con, s, token, command)
+            if actor.get('service_role') == 'service-runner':
+                self._runner_artifacts(s,actor,command,args,con)
             # Legacy aggregate queries predate scoped sessions; fail closed for scoped actors.
             if 'zones' in actor and 'admin' not in actor['permissions']:
                 require(command not in {'state','design','diff','history','impact','open','reviews','why',
@@ -244,6 +254,7 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
                     "invalid_input", "Invalid intent")
             if intent["type"] == "inferred":
                 require(bool(intent.get("source")) and bool(intent.get("rule")), "invalid_input", "Inferred intent needs source and rule")
+            self._project_events(s,actor,command,effects)
             result = self.store.append(con, s, actor, command, effects, result,
                                        args.get("basis", {"seq": s["seq"]}), intent, notices,
                                        request={"key": key, "fingerprint": fp})
@@ -368,6 +379,10 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
 
     def _status(self, s, p):
         if p["status"] in {"draft", "committed", "withdrawn"}: return p["status"]
+        for entry in p["changes"]:
+            ref = entry.get('data',{}).get('development_state') if entry.get('type')=='design_document' else None
+            if isinstance(ref,str) and self._tool_blocked(s,s.get('dev_states',{}).get(ref,{})):
+                return "stale"
         current = impact(s, p["changes"])
         if current != p["impact"]: return "stale"
         targets = {e["id"] for e in p["changes"]}
@@ -481,6 +496,8 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
         validate_entry(kind, data); self.zone_write(actor, zone)
         require(zone in s["entries"] and s["entries"][zone]["type"] == "zone", "invalid_input", "Unknown zone")
         eid = a.get("id") or uid(kind)
+        require(not s.get("product_signals", {}).get(eid, {}).get('production_event_id'),
+                "invalid_input", "Station observations are immutable")
         old = s["entries"].get(eid)
         require(not old or old["type"] == kind, "invalid_input", "Entry type cannot change")
         if old:
@@ -541,6 +558,33 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
         if kind == "eval_result": n.append({"type": "validation_completed", "target": data.get("design_revision", eid), "zones": [zone]})
         return e
 
+    def _runner_artifacts(self, s, actor, command, args, con):
+        """A station or session binding is not a credential for the entire artifact store."""
+        if command in {'restore_artifact','list_artifact_files','read_artifact_chunk','read_artifact_batch'}:
+            refs = {args['revision_id']}
+        elif command=='capture_artifact':
+            refs = {ref['revision_id'] for parts in args.get('assembled_files',{}).values() for ref in parts}
+        elif command in {'finish_execution','record_execution_step'}:
+            refs = {args[k] for k in ('snapshot','output_snapshot','logs_snapshot') if k in args}
+        elif command=='record_state_evaluation':
+            require(s.get('dev_executions',{}).get(args['execution_id'],{}).get('actor')==actor['id'],
+                    'scope_denied','Use this Runner’s own execution')
+            return
+        else:
+            return
+        for ref in refs:
+            item = s['revisions'].get(ref,{})
+            if item.get('runner_capture')==actor['id']:
+                continue
+            running = con.execute("""SELECT id FROM records WHERE collection='dev_executions'
+                AND COALESCE(json_extract(body,'$.value.actor'),json_extract(body,'$.actor'))=?
+                AND COALESCE(json_extract(body,'$.value.input_snapshot'),json_extract(body,'$.input_snapshot'))=?
+                AND COALESCE(json_extract(body,'$.value.status'),json_extract(body,'$.status'))='running'""",
+                (actor['id'],ref))
+            require(any(s['dev_executions'][key].get('deadline',0)>self.clock()
+                        and actor['id'] in s['dev_sessions'][s['dev_executions'][key]['session_id']]['actors']
+                        for key, in running),'scope_denied','Runner needs an assigned input or its own capture')
+
     def cmd_capture_artifact(self, s, actor, a, fx, n, con):
         self.allowed(actor, "record"); zone = a.get("zone", "root"); self.zone_write(actor, zone)
         require(zone in s["entries"] and s["entries"][zone]["type"] == "zone", "invalid_input", "Unknown zone")
@@ -569,6 +613,8 @@ class Service(BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixin, MembershipMixi
                         {"files": manifest, "capture_scope": a.get("capture_scope", "files_only"),
                          "missing_dependencies": a.get("missing_dependencies", []),
                          "source": a.get("source"), "restorable": True}, None)
+        if actor.get('service_role')=='service-runner':
+            e['runner_capture'] = actor['id']
         self._save_entry(s, fx, e)
         return e
 

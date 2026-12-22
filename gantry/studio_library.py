@@ -1,6 +1,7 @@
 """Bounded human/agent views of the same immutable development state."""
 from .contracts import register, S
 from .studio_targets import ANCHOR, StudioTargetsMixin
+from .studio_requirement_review import requirement_reviews
 from .engineering_context import assess as engineering_assess
 from .requirement_traceability import assess as requirement_assess
 from .development import in_scope
@@ -115,7 +116,8 @@ class StudioLibraryMixin(StudioTargetsMixin):
             else: match=anchor['kind'] in {'project','work'} or any(in_scope(p,c['write_scope']) for p in paths)
             if match: works.append(self._studio_summary(s,c,pid)|{'requirement_refs':c.get('requirement_refs',[]),
                 'relation':relation})
-        return state,session,{'anchor':anchor,'requirements':requirements,'checks':checks[:100],
+        reviews = requirement_reviews(s, actor, con, state, requirement=anchor) if anchor['kind']=='requirement' else {}
+        return state,session,{**reviews,'anchor':anchor,'requirements':requirements,'checks':checks[:100],
             'checks_truncated':len(checks)>100,'files':[{'path':p,**manifest[p]} for p in sorted(related_paths)[:100] if p in manifest],
             'files_truncated':len(related_paths)>100,'works':works,'next':rows[limit-1][0] if len(rows)>limit else None,
             'relation_basis':'Explicit requirement references and declared check inputs/evidence; not inferred fulfillment.',

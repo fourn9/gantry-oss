@@ -129,6 +129,8 @@ from . import development_contracts  # noqa: E402,F401
 from . import continuity_contracts  # noqa: E402,F401
 from . import connection_contracts  # noqa: E402,F401
 from . import product_contracts  # noqa: E402,F401
+from . import production_contracts  # noqa: E402,F401
+from . import interface_contracts  # noqa: E402,F401
 
 from . import autonomy_contracts  # noqa: E402,F401
 

@@ -55,6 +55,19 @@ def schema(con):
       CREATE INDEX IF NOT EXISTS evidence_by_profile ON records(collection,state_id,profile,id);
       CREATE INDEX IF NOT EXISTS records_by_subject ON records(collection,subject_id,id);
       CREATE INDEX IF NOT EXISTS records_by_subject_recent ON records(collection,subject_id,created_seq DESC,id DESC);
+      CREATE INDEX IF NOT EXISTS station_request_queue ON records(profile,created_seq,id)
+        WHERE collection='production_requests';
+      CREATE INDEX IF NOT EXISTS production_lesson_scope ON records(subject_id,profile,created_seq DESC,id DESC)
+        WHERE collection='production_lessons';
+      CREATE INDEX IF NOT EXISTS assigned_runner_inputs ON records(
+        COALESCE(json_extract(body,'$.value.actor'),json_extract(body,'$.actor')),
+        COALESCE(json_extract(body,'$.value.input_snapshot'),json_extract(body,'$.input_snapshot')),
+        COALESCE(json_extract(body,'$.value.status'),json_extract(body,'$.status')))
+        WHERE collection='dev_executions';
+      CREATE INDEX IF NOT EXISTS runner_measurements_by_state ON records(state_id,created_seq DESC,id DESC)
+        WHERE collection='runner_measurements';
+      CREATE INDEX IF NOT EXISTS runner_measurements_by_recipe ON records(session_id,subject_id)
+        WHERE collection='runner_measurements';
       CREATE INDEX IF NOT EXISTS records_job_dispatch ON records(session_id,
         COALESCE(json_extract(body,'$.value.role'),json_extract(body,'$.role')),
         COALESCE(json_extract(body,'$.value.principal_id'),json_extract(body,'$.principal_id')),

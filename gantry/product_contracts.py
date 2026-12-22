@@ -13,14 +13,14 @@ register('configure_integration', {'integration_id': S, 'version': I, 'project_i
 register('sync_integration', {'integration_id': S}, ['integration_id'])
 register('ingest_signal', {'integration_id': S, 'source_event_id': S, 'title': S,
     'body': {'type': 'string'}, 'occurred_at': S, 'unit': S, 'observed_configuration': O,
-    'metrics': O, 'artifact_revisions': A}, ['integration_id', 'source_event_id', 'title',
+    'metrics': O, 'artifact_revisions': A, 'expected_revision': S}, ['integration_id', 'source_event_id', 'title',
     'body', 'occurred_at', 'observed_configuration'])
 register('upload_project_files', {'project_id': S, 'session_id': S, 'summary': S,
     'category': {'enum': ['cad', 'electrical', 'code', 'simulation', 'logs', 'other']},
     'files': {'type': 'object', 'additionalProperties': {'type': 'string'}}},
     ['project_id', 'summary', 'category', 'files'])
 register('create_product_session', {'project_id': S, 'title': S, 'goal': S,
-    'signal_id': S, 'snapshot': S, 'state_id': S}, ['project_id', 'title', 'goal'])
+    'signal_id': S, 'source_revision': S, 'incident_basis': S, 'snapshot': S, 'state_id': S}, ['project_id', 'title', 'goal'])
 register('link_product_session', {'project_id': S, 'session_id': S}, ['project_id', 'session_id'])
 register('set_session_outcome', {'session_id': S, 'version': I,
     'outcome': {'enum': ['open', 'paused', 'closed']}, 'reason': S},

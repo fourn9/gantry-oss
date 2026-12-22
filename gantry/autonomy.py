@@ -10,6 +10,7 @@ from .contracts import validate, CONTRACTS
 from .autonomy_contracts import TRIAGE_OUTPUT, MENTOR_OUTPUT
 from .development import ACTIVE, in_scope
 from .continuity_adapter import SECRET
+from .incident import project_incident
 
 
 def period(ms, monthly=False):
@@ -164,8 +165,17 @@ class AutonomyMixin:
     def _analysis_candidate(self, s, actor, p, policy, kind, fx, n, con, sid=None):
         pid = p['id']
         if kind == 'triage':
-            pending = [x for x in s.get('product_signals', {}).values() if x['project_id'] == pid and
-                s.get('signal_assessments', {}).get(x['id'], {}).get('revision_id') != x['revision_id']]
+            pending = []
+            for signal in s.get('product_signals', {}).values():
+                if signal['project_id'] != pid:
+                    continue
+                assessment = s.get('signal_assessments', {}).get(signal['id'], {})
+                if assessment.get('revision_id') != signal['revision_id']:
+                    pending.append(signal)
+                elif assessment.get('action') == 'held_baseline' and assessment.get('incident_basis'):
+                    current = project_incident(self, s, actor, p, signal)
+                    if current and current['basis_id'] != assessment['incident_basis']:
+                        pending.append(signal)
             pending.sort(key=lambda x: (x['received_at'], x['id']))
             signals = pending[:40]
             if not signals: return None
@@ -175,7 +185,13 @@ class AutonomyMixin:
             basis = dict(project_version=p['version'], baseline=p.get('baseline_state'), utc_day=period(self.clock()),
                 signals={x['id']: x['revision_id'] for x in signals},
                 sessions={l['id']: l['version'] for l in links})
-            visible = [{**x, 'body': x.get('body', '')[:6000]} for x in signals]
+            visible = []
+            for signal in signals:
+                item = {**signal, 'body': signal.get('body', '')[:6000]}
+                incident = project_incident(self, s, actor, p, signal)
+                if incident:
+                    item['incident'] = incident
+                visible.append(item)
             context = dict(kind=kind, project={'id':pid, 'name':p['name'], 'description':p['description']},
                 signals=visible, baseline=base, open_sessions=[dict(id=l['id'], goal=l['goal'],
                     signal_ids=l.get('signal_ids', [l.get('signal_id')])) for l in links],
@@ -340,6 +356,23 @@ class AutonomyMixin:
                     and set(ids)&set(l.get('signal_ids',[l.get('signal_id')]))]
             if choice['action']=='start' and linked:
                 sid=linked[0]['id']; disposition='attach'
+            # Each field investigation pins one concrete event and evidence packet.
+            field_ids = [i for i in ids if s['product_signals'][i].get('kind') == 'observation'
+                         and s['product_signals'][i].get('unit')]
+            hold_reason = None
+            if field_ids and disposition in {'start', 'attach'}:
+                field_id = field_ids[0]
+                incident = project_incident(self, s, actor, p, s['product_signals'][field_id])
+                existing = s.get('product_sessions', {}).get(sid, {}).get('incident', {})
+                if len(field_ids) != 1:
+                    hold_reason = 'Review each unit event against its own operating evidence'
+                elif disposition == 'start' and not incident['observed_state_id']:
+                    hold_reason = 'Select an explicit working state or supply observed state evidence'
+                elif disposition == 'attach' and existing.get('basis_id') != incident['basis_id']:
+                    hold_reason = 'Session is pinned to different operating evidence'
+                if hold_reason:
+                    disposition = 'held_baseline'
+                    sid = None
             if disposition=='start':
                 live=[l for l in s.get('product_sessions',{}).values() if l['project_id']==p['id'] and l['outcome']=='open']
                 today=[d for d in s.get('dev_sessions',{}).values() if d.get('automation_project')==p['id'] and period(d['created_at'])==period(self.clock())]
@@ -347,7 +380,7 @@ class AutonomyMixin:
                     disposition='held_capacity'; sid=None
                 else:
                     new=self._create_product_session(s,actor,dict(project_id=p['id'],title=choice['title'],
-                        goal=choice['goal'],signal_id=ids[0]),fx,n,con,automation=policy)
+                        goal=choice['goal'],signal_id=(field_ids or ids)[0]),fx,n,con,automation=policy)
                     sid=new['session']['id']
             if disposition in {'start','attach'}:
                 link=self._dev_get(s,'product_sessions',sid)
@@ -360,12 +393,20 @@ class AutonomyMixin:
             elif disposition!='held_capacity':
                 require(sid is None,'invalid_input','Deferred/dismissed decisions cannot target a session')
             result=dict(choice,disposition=disposition,session_id=sid)
+            if hold_reason:
+                result['hold_reason'] = hold_reason
             results.append(result)
             if disposition!='held_capacity':
                 for signal_id in ids:
-                    self._dev_save(s,fx,'signal_assessments',dict(id=signal_id,project_id=p['id'],
-                        revision_id=source[signal_id],analysis_id=r['id'],action=disposition,session_id=sid,
-                        rationale=choice['rationale'],priority=choice['priority'],at=self.clock()))
+                    assessment = dict(id=signal_id,project_id=p['id'],revision_id=source[signal_id],
+                        analysis_id=r['id'],action=disposition,session_id=sid,rationale=choice['rationale'],
+                        priority=choice['priority'],at=self.clock())
+                    if hold_reason:
+                        assessment['hold_reason'] = hold_reason
+                        if signal_id in field_ids:
+                            packet = project_incident(self, s, actor, p, s['product_signals'][signal_id])
+                            assessment['incident_basis'] = packet['basis_id']
+                    self._dev_save(s,fx,'signal_assessments',assessment)
         return {'decisions':results}
 
     def _apply_replan(self,s,actor,policy,r,fx,n,con):

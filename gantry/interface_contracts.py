@@ -1,0 +1,27 @@
+"""Shared JSON contracts for direct engineering and embedded applications."""
+from .contracts import CONTRACTS, register
+from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE, fields, items
+
+register('describe_api', {'surface':{'enum':['engineering','platform']},'operation':ID}, ['surface'],
+         'List operations within the credential ceiling or retrieve a single input contract. Object access is checked separately.')
+register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID}, ['state_id'],
+         'Read a bounded, version-bound engineering brief with scope, gaps, test plan and any factory incident.')
+CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
+register('request_engineering_check', CHECK, CHECK,
+         'Propose a delegated check on an exact active state with a new verdict output. Does not launch a process.')
+register('project_events', {**PROJECT, **PAGE}, PROJECT,
+         'Read committed project changes in ledger order. Persist the cursor only after consumption.')
+TOOL = {**PROJECT, 'source':ID, 'object_id':ID}
+upload = CONTRACTS['upload_project_files']['schema']['properties']
+REVISION = {**TOOL,'revision':ID,'expected_revision':NULL_ID,'summary':TEXT,
+            'category':upload['category'],'files':upload['files']}
+register('submit_tool_revision', REVISION, REVISION,
+         'Import a full saved source revision with expected predecessor and exact file bytes. No automatic selection.')
+register('get_tool_revision', {**TOOL,'revision':ID}, TOOL,
+         'Resolve an immutable customer-tool revision or its latest imported version to a project snapshot.')
+INPUTS = {**PROJECT, 'inputs':items(fields({'mount':ID,'revision_id':ID}),1,32),
+          'summary':TEXT, 'freshness':{'enum':['require_latest','pinned']}}
+register('compose_tool_inputs', INPUTS, INPUTS,
+         'Compose saved project sources under distinct directories. Choose latest-import checking or pinned history.')
+register('get_tool_inputs', {**PROJECT,'snapshot':ID}, [*PROJECT,'snapshot'],
+         'Inspect the original source selection and compare it with the latest revisions imported here.')

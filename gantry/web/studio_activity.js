@@ -1,5 +1,5 @@
 // Read-only activity monitoring. The user decides when to apply new information.
-const signature=value=>value.activity_token||JSON.stringify({...value,seq:undefined});
+const signature=value=>value.activity_token?JSON.stringify([value.activity_token,value.measurement_token]):JSON.stringify({...value,seq:undefined});
 export function createActivityMonitor({api,notice}){
   let source=null,generation=0,pending=false;
   function clear(){generation++;source=null;notice('');}

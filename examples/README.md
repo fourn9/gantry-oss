@@ -7,10 +7,13 @@ Use anonymous fixtures in a fresh private output directory. Outputs can contain 
 | Example | Demonstrates | Prerequisites |
 | --- | --- | --- |
 | [Development loop](development_loop.py) | HTTP capture, sharing and restoration | Installed Gantry |
+| [Production loop](production_loop.py) | Two scoped APIs, imported engineering inputs, same-unit reinspection, regression and recurrence. Add `--studio` for an interactive example | [Local setup](../docs/PRODUCTION_APIS.md) |
+| [Export OpenAPI](export_openapi.py) | Offline request schemas and route boundaries for `engineering` and `platform` | Python and the Gantry package |
 | [Connected project](connected_project.py) | Edit, fixture review, correction and restart | Installed Gantry and supported command sandbox |
 | [Studio demo](studio-demo/run.py) | Interactive artifact workspace with sample data | Installed Gantry; local browser |
 | [Bot development](bot_development_loop.py) | Independent Bot task/report path | Installed Gantry; synthetic customer bridge |
 | [Team workspace](team-workspace/acceptance.py) | Two identities, shared-state continuation and backup | Installed Gantry; local HTTP |
+| [Field incident handoff](incident-handoff/README.md) | Restore a mechanical change, reproduce a controller mismatch and return a versioned finding | Local HTTP; optional native FreeCAD |
 
 ## Optional CAD environment — no model calls
 

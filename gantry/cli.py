@@ -312,7 +312,8 @@ def main(service=None):
             require(1 <= args.expires_days <= 365,'invalid_input','Expiry must be 1–365 days')
             require(not Path(args.output_token).exists() and not Path(args.output_proposal).exists(), 'conflict','Use new output paths')
             token=secrets.token_urlsafe(32)
-            permissions=['read'] if args.profile=='read-only' else ['read','record','propose','work'] if args.profile in {'developer', 'bot'} else ['read','propose']
+            require(args.profile != 'platform', 'scope_denied', 'Request a project-scoped service-platform identity with workspace request')
+            permissions=['read'] if args.profile=='read-only' else ['read','record','propose','work'] if args.profile in {'developer', 'bot','engineering'} else ['read','propose']
             proposal={'title':'Delegate '+args.name,'changes':[{'id':args.name,'type':'principal','zone':args.zone,'data':{
                 'kind':'agent','permissions':permissions,'zones':[args.zone], 'token_hash':token_hash(token),
                 'allowed_commands':sorted(PROFILES[args.profile]),'expires_at':int(time.time()*1000)+args.expires_days*86400000}}]}
@@ -388,6 +389,9 @@ def main(service=None):
         else:
             token = Path(args.token_file).read_text().strip() if args.token_file else os.getenv("GANTRY_TOKEN", "")
             client = Client(args.url, token)
+            if args.command == 'mcp' and args.profile in {'engineering','platform'}:
+                from .api import EngineeringClient, PlatformClient
+                client = (EngineeringClient if args.profile == 'engineering' else PlatformClient)(args.url,token)
             if args.command == 'onboard':
                 from .onboarding_cli import run as run_onboarding
                 print(json.dumps(run_onboarding(client,args),ensure_ascii=False,indent=2)); return

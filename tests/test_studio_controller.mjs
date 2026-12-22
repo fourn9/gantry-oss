@@ -5,12 +5,12 @@ import {readFile} from 'node:fs/promises';
 // Rendering/geometry are covered separately and in the authenticated browser scenario.
 const uri=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const ui=uri(`export const $=s=>document.querySelector(s);export const esc=s=>s;export const short=s=>s;export const icon=()=>'';export const download=()=>{};`);
-const views=uri(`export const action=()=>'';export const hint=x=>x;export const sidebar=()=>({nav:'',projects:'',recent:''});export const projectHeader=()=>'';export const workDetail=d=>d.work.id;export const conversation=(d,s,draft)=>JSON.stringify({work:d.work.id,selection:s,draft});export const workURL=x=>'studio-work/'+x;export const projectURL=(p,n,t)=>'studio/'+p+'/'+n+'/'+t;export const workList=()=> 'work-list';`);
+const views=uri(`export const link=()=>'';export const action=()=>'';export const hint=x=>x;export const sidebar=()=>({nav:'',projects:'',recent:''});export const projectHeader=()=>'';export const workDetail=d=>d.work.id;export const conversation=(d,s,draft)=>JSON.stringify({work:d.work.id,selection:s,draft});export const workURL=x=>'studio-work/'+x;export const projectURL=(p,n,t)=>'studio/'+p+'/'+n+'/'+t;export const workList=()=> 'work-list';`);
 const model=uri(await readFile(new URL('../gantry/web/studio_model.js',import.meta.url),'utf8'));
 const activity=uri(await readFile(new URL('../gantry/web/studio_activity.js',import.meta.url),'utf8'));
 const mesh=uri(`export const parseMesh=()=>[];export const mountMesh=()=>({destroy(){}});`);
 let code=await readFile(new URL('../gantry/web/studio.js',import.meta.url),'utf8');
-for(const [name,module] of [['studio_library_views',uri('export const related=()=>"Recorded links";')],['studio_library_ui',uri('export const createLibraryUI=()=>({active:false,leave(){},reset(){},render(p,n,parts){document.querySelector("#main").innerHTML=JSON.stringify({library:true,component:n?.id,section:parts[3],state:parts[4]});}});')],['studio_layout',uri('export const createStudioLayout=()=>({leave(){},mount(){}});')],['studio_bot_ui',uri('export const createBotUI=()=>({handlers:{}});')],['ui',ui],['studio_views',views],['studio_model',model],['studio_mesh',mesh],['studio_activity',activity]])code=code.replace(`'./${name}.js'`,JSON.stringify(module));
+for(const [name,module] of [['studio_incident',new URL('../gantry/web/studio_incident.js',import.meta.url).href],['studio_library_views',uri('export const related=()=>"Recorded links";')],['studio_library_ui',uri('export const createLibraryUI=()=>({active:false,leave(){},reset(){},render(p,n,parts){document.querySelector("#main").innerHTML=JSON.stringify({library:true,component:n?.id,section:parts[3],state:parts[4]});}});')],['studio_layout',uri('export const createStudioLayout=()=>({leave(){},mount(){}});')],['studio_bot_ui',uri('export const createBotUI=()=>({handlers:{}});')],['ui',ui],['studio_views',views],['studio_model',model],['studio_mesh',mesh],['studio_activity',activity]])code=code.replace(`'./${name}.js'`,JSON.stringify(module));
 const {createStudio}=await import(uri(code+'\n//# sourceURL=studio_controller_test.js'));
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 function setup(){
@@ -52,6 +52,18 @@ test('loading activity keeps the selected version and unsent conversation draft'
  await h.click('load-updates');const panel=JSON.parse(h.node('#studio-conversation').innerHTML);
  assert.equal(panel.draft,'Keep this draft');assert.equal(panel.selection.state_id,'A1');
  assert.deepEqual(h.calls.at(-1),{name:'studio_work',args:{work_id:'A',state_id:'A1'}});
+});
+test('measurement changes notify the reviewer on the open historical revision',async()=>{
+ const h=setup();location.hash='#studio-work/A/A0';let token='first';
+ h.hook((name,args)=>{
+   if(name!=='studio_work')return;
+   if(args.activity_only)return {activity_token:'work',measurement_token:token};
+   const value=h.data('A');value.selected.state.id=args.state_id;return {...value,activity_token:'work',measurement_token:token};
+ });
+ await h.studio.render();await h.studio.checkUpdates();
+ assert.deepEqual(h.calls.at(-1).args,{work_id:'A',state_id:'A0',activity_only:true});
+ assert.equal(h.node('#studio-live-notice').hidden,true);
+ token='changed';await h.studio.checkUpdates();assert.equal(h.node('#studio-live-notice').hidden,false);
 });
 test('an activity refresh cannot restore a discussion closed while its reply is pending',async()=>{
  const h=setup();await h.studio.render();await h.click('conversation');h.type('Keep for later');

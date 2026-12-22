@@ -1,0 +1,11 @@
+# Acceptance criteria
+
+| Capability | Acceptance |
+|---|---|
+| P1 factory intake | A human versions a project policy and authorizes sources for stages. Import actual assembly, inspection, provisioning, rework and retest observations with stable external IDs, timestamps, configuration, test conditions and evidence. Duplicate retries, stale heads, source conflicts, revoked/disconnected clients and cross-project writes cannot change the result. Failures appear in the existing incoming feed. |
+| P2 inspection scope | For each declared check show the last result, dependencies and proof. Only same-unit, explicitly reusable, unaffected passes qualify after a change. Unknown, changed, failed, touched, mandatory, invalidated upstream, altered fixture, procedure, policy or missing evidence must fail closed. Changing back cannot resurrect old evidence. No shipment or adoption decision. |
+| P3 diagnosis and experience | Compare an abnormal unit with a passing peer and the target, find affected serials and repeated failures. Show confirmed findings with prior evidence to an authorized Bot on a later compatible case and explain mismatches. A suggestion requires a pinned fault. Actual remeasurement and human confirmation are required to retain a finding. |
+| P4 process feedback | A repeated symptom on distinct units can become a proposed change linked to development and regression checks. Record an externally applied revision only with human authority and version-bound evidence. Track later occurrences and missing observations by actual process revision without counting retries as new units. |
+| A Engineering | A credentialed agent can inspect a product state, a fault and prior experience, make a bounded request, work on code and review validation. Expose scoped HTTP, client and MCP tools backed by standard ledger commands. |
+| B Platform | An application builder can connect an existing project, customize field mapping and inspection policy, delegate or revoke access, ingest and retrieve work and events through a durable cursor and use existing execution and recovery commands. Test isolation with separate credentials. |
+| Integration | Run the failure to prevention sequence against an isolated local server. Include negative tests and distinguish scripted participants from real reasoning and real hardware. |

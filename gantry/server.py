@@ -12,6 +12,7 @@ from pathlib import Path
 from . import __version__
 from .model import Fault, canonical
 from .service import Service
+from .interfaces import resolve_operation
 
 
 class Server(ThreadingHTTPServer):
@@ -118,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/ui.js": ("ui.js", "text/javascript; charset=utf-8"),
                   "/views.js": ("views.js", "text/javascript; charset=utf-8"),
                   "/style.css": ("style.css", "text/css; charset=utf-8")}
-        for name in ('studio_library_ui.js','studio_library_views.js','studio.js','studio_views.js','studio_engineering.js', 'studio_layout.js', 'studio_camera.js','studio_bot_views.js','studio_bot_ui.js','intent_key.js','studio_model.js','studio_mesh.js','studio_activity.js','onboarding.js','onboarding_views.js','onboarding_model.js','crew_setup.js','crew_setup_views.js','crew_setup_model.js','studio.css'):
+        for name in ('studio_incident.js','studio_production.js','studio_library_ui.js','studio_library_views.js','studio.js','studio_views.js','studio_engineering.js', 'studio_layout.js', 'studio_camera.js','studio_bot_views.js','studio_bot_ui.js','intent_key.js','studio_model.js','studio_mesh.js','studio_activity.js','onboarding.js','onboarding_views.js','onboarding_model.js','crew_setup.js','crew_setup_views.js','crew_setup_model.js','studio.css'):
             assets['/'+name]=(name, 'text/css; charset=utf-8' if name.endswith('.css') else 'text/javascript; charset=utf-8')
         _, path = self.server.resolve(urlparse(self.path).path)
         if path in assets:
@@ -152,16 +153,18 @@ class Handler(BaseHTTPRequestHandler):
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 raise Fault("unauthorized", "Cross-origin requests denied")
             service, path = self.server.resolve(urlparse(self.path).path)
-            if not path.startswith("/v1/commands/"):
+            command = resolve_operation(path)
+            if command is None:
                 self.respond(404, {"error": {"code": "not_found"}}); return
             if service is None:
                 raise Fault('unauthorized', 'Workspace or credential unavailable')
-            command = path.removeprefix("/v1/commands/")
             if len(self.headers.get_all('Authorization', [])) != 1:
                 raise Fault('unauthorized', 'Exactly one authorization header required')
             auth = self.headers.get('Authorization', '')
             token = auth[7:] if auth.startswith('Bearer ') else ''
             service.preflight(token, command)
+            if command not in service.READS and len(self.headers.get_all('Idempotency-Key', [])) != 1:
+                raise Fault('invalid_input', 'Writes require exactly one Idempotency-Key')
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 90 * 1024 * 1024:
                 raise Fault("invalid_input", "Invalid body size")

@@ -3,9 +3,12 @@ import copy
 import re
 from .contracts import register,S,I,A
 from .model import require,identifier,digest
+from .interfaces import APP, RUNNER, STATION
 
-ROLES=['reader','contributor','agent-developer','agent-reviewer','agent-bot']
+ROLES=['reader','contributor','agent-developer','agent-reviewer','agent-bot','agent-engineering',
+       'service-station','service-platform','service-runner']
 REQUEST={'type':'object','properties':{'member_id':S,'ledger_id':S,'token_hash':S,
+    'project_ids':{'type':'array','minItems':1,'maxItems':100,'items':S},
     'role':{'enum':ROLES},'zones':{'type':'array','minItems':1,'maxItems':32,'items':S},'valid_until':I},
     'required':['member_id','ledger_id','token_hash','role','zones','valid_until'],'additionalProperties':False}
 SESSIONS={'type':'array','maxItems':100,'items':{'type':'object','properties':{'session_id':S,'version':I},
@@ -22,7 +25,7 @@ class MembershipMixin:
     def cmd_workspace_members(self,s,actor,a,fx,n,con):
         self._membership_owner(actor)
         return {'ledger_id':s['ledger_id'],'members':[{
-            **{k:v for k,v in p.items() if k in {'id','kind','permissions','zones','enabled','expires_at'}},
+            **{k:v for k,v in p.items() if k in {'id','kind','permissions','zones','enabled','expires_at','project_ids','service_role'}},
             'revision_id':s['entries'][p['id']]['revision_id']}
             for p in sorted(s['principals'].values(),key=lambda x:x['id'])],
             'sessions':[{'id':d['id'],'title':d['title'],'version':d['version'],'zone':d['zone'],'actors':d['actors']}
@@ -63,6 +66,24 @@ class MembershipMixin:
         if agent:
             from .agent_connection import PROFILES
             data['allowed_commands']=sorted(PROFILES[r['role'].removeprefix('agent-')])
+        require(('project_ids' in r) == (r['role']=='service-platform'), 'scope_denied',
+                'Only platform applications must name their projects')
+        if r['role']=='service-platform':
+            projects = r['project_ids']
+            require(len(set(projects))==len(projects) and not sessions, 'scope_denied',
+                    'Use distinct projects without session membership')
+            for pid in projects:
+                require(self._project(s, actor, pid)['zone'] in r['zones'], 'scope_denied','Project outside application zones')
+            data.update(kind='service', service_role=r['role'], permissions=['read','record'],
+                        allowed_commands=sorted(APP), project_ids=projects)
+        if r['role']=='service-runner':
+            require(sessions, 'scope_denied', 'Delegate the development sessions this Runner can execute')
+            data.update(kind='service', service_role=r['role'], permissions=['read','record','work'],
+                        allowed_commands=sorted(RUNNER))
+        if r['role'] == 'service-station':
+            require(not sessions, 'scope_denied', 'Station credentials cannot join development sessions')
+            data.update(kind='service', service_role=r['role'], permissions=['read','record'],
+                        allowed_commands=sorted(STATION))
         if 'expires_at' in a:
             require(a['expires_at']>self.clock(),'expired','Credential expiry must be in the future')
             data['expires_at']=a['expires_at']

@@ -14,13 +14,43 @@ from pathlib import PurePosixPath
 
 from .model import Fault, require, uid, digest, canonical
 from .continuity_adapter import SECRET, EXCLUDED
+from .incident import UNKNOWN, investigated_source, project_incident
 
 
 class ProductMixin:
     def _project(self, s, actor, pid):
+        require('project_ids' not in actor or pid in actor['project_ids'], 'scope_denied', 'Project not delegated')
         p = self._dev_get(s, 'product_projects', pid)
         self.zone_write(actor, p['zone'])
         return p
+
+    def _field_project_state(self, s, actor, pid, sid):
+        _, state = self._studio_project_state(s, actor, pid, sid)
+        link = s.get('product_sessions', {}).get(state['session_id'])
+        require(not link or link['project_id'] == pid, 'scope_denied',
+                'Investigation state belongs to another project')
+        return state
+
+    def _field_project_artifact(self, s, actor, project, revision):
+        artifact = self._dev_artifact(s, revision)
+        require(artifact['zone'] == project['zone'], 'scope_denied', 'Evidence belongs to another zone')
+        if any(upload['snapshot'] == revision and upload['project_id'] == project['id']
+               for upload in s.get('product_uploads', {}).values()):
+            return artifact
+        for state in s.get('dev_states', {}).values():
+            if state['snapshot'] != revision:
+                continue
+            link = s.get('product_sessions', {}).get(state['session_id'], {})
+            if link.get('project_id') != project['id'] and state['id'] != project.get('baseline_state'):
+                continue
+            try:
+                self._field_project_state(s, actor, project['id'], state['id'])
+            except Fault as exc:
+                if exc.code in {'unauthorized', 'scope_denied'}:
+                    continue
+                raise
+            return artifact
+        raise Fault('scope_denied', 'Select an artifact from a project upload or an accessible project state')
 
     def _integration(self, s, actor, iid):
         item = self._dev_get(s, 'product_integrations', iid)
@@ -151,10 +181,31 @@ class ProductMixin:
 
     def cmd_ingest_signal(self, s, actor, a, fx, n, con):
         self.allowed(actor, 'record'); item = self._integration(s, actor, a['integration_id'])
+        require(not a['source_event_id'].startswith('production:'), 'invalid_input', 'Reserved station event namespace')
         require(item['enabled'] and item['provider'] == 'monitoring', 'mode_disabled', 'Monitoring intake is disabled')
         require(len(canonical(a)) < 256000, 'invalid_input', 'Signal exceeds 256 KB; upload logs separately')
-        for ref in a.get('artifact_revisions', []): self._dev_artifact(s, ref)
-        data = {k: v for k, v in a.items() if k not in {'integration_id', 'basis', 'intent'}}
+        p = self._project(s, actor, item['project_id'])
+        signal_id = 'signal_' + digest([item['id'], a['source_event_id']])[:32]
+        current = s.get('product_signals', {}).get(signal_id, {})
+        if a.get('expected_revision'):
+            require(current.get('revision_id') == a['expected_revision'], 'stale_basis', 'Report changed')
+        if current.get('unit') and current['unit'] != a.get('unit'):
+            require(a.get('unit') and a.get('expected_revision') == current['revision_id'], 'stale_basis',
+                    'Correcting an incident unit requires the current source revision and a named unit')
+        if a.get('unit'):
+            self._timestamp(a['occurred_at'])
+            state_id = a['observed_configuration'].get('state_id')
+            if state_id is not None:
+                require(isinstance(state_id, str) and state_id.strip(), 'invalid_input', 'State reference must be a saved state ID')
+                if state_id.strip().lower() not in UNKNOWN:
+                    self._field_project_state(s, actor, p['id'], state_id)
+        for ref in a.get('artifact_revisions', []):
+            if a.get('unit'):
+                self._field_project_artifact(s, actor, p, ref)
+            else:
+                artifact = self._dev_artifact(s, ref)
+                self.zone_write(actor, artifact['zone'])
+        data = {k: v for k, v in a.items() if k not in {'integration_id', 'basis', 'intent', 'expected_revision'}}
         data.update(kind='observation', source_status='reported', capture_missing=['events not submitted by source'])
         result = self._signal(s, actor, item, data, fx, n, con)
         item.update(status='receiving', last_sync=self.clock())
@@ -200,14 +251,28 @@ class ProductMixin:
         p = self._project(s, actor, a['project_id'])
         source = self._dev_get(s, 'product_signals', a['signal_id']) if a.get('signal_id') else None
         require(not source or source['project_id'] == p['id'], 'invalid_input', 'Source belongs to another project')
-        base_id = a.get('state_id', p.get('baseline_state'))
-        base = self._continuity_state(s, actor, base_id) if base_id else None
+        require(not a.get('source_revision') or (source or {}).get('revision_id') == a['source_revision'],
+                'stale_basis', 'Report changed; review the current revision')
+        incident = project_incident(self, s, actor, p, source) if source else None
+        require(not a.get('incident_basis') or (incident or {}).get('basis_id') == a['incident_basis'],
+                'stale_basis', 'Incident evidence changed; review the current basis')
         require(not (a.get('snapshot') and a.get('state_id')), 'invalid_input', 'Choose an uploaded snapshot or a saved state')
+        if incident:
+            base_id = None if a.get('snapshot') else a.get('state_id') or incident['observed_state_id']
+            require(base_id or a.get('snapshot'), 'baseline_missing',
+                    'Deployment state is uncertain. Select an explicit working state or project upload')
+            base = self._field_project_state(s, actor, p['id'], base_id) if base_id else None
+            if a.get('snapshot'):
+                self._field_project_artifact(s, actor, p, a['snapshot'])
+        else:
+            base_id = None if a.get('snapshot') else a.get('state_id') or p.get('baseline_state')
+            base = self._continuity_state(s, actor, base_id) if base_id else None
         snapshot = a.get('snapshot') or (base or {}).get('snapshot')
         require(snapshot, 'baseline_missing', 'Upload a starting bundle or select a saved development state')
+        selection = self._project_selection(s,p,base or {'snapshot':snapshot})
+        require(not selection or not selection['blocked'],'stale_basis','Refresh tool inputs before starting')
         artifact = self._dev_artifact(s, snapshot)
         require(artifact['zone'] == p['zone'], 'invalid_input', 'Baseline zone must match project')
-        if a.get('snapshot'): base = None
         missing = list((base or {}).get('capture', {}).get('missing', artifact['data'].get('missing_dependencies', [])))
         delegation = (automation or {}).get('session_template') or dict(mode='suggest', actors=[actor['id']],
             write_scope=[], recipes={}, max_executions=0, timeout_seconds=300, max_parallel=1)
@@ -221,16 +286,22 @@ class ProductMixin:
         hierarchy = (base or {}).get('hierarchy') or [dict(id='robot', title=p['name'], kind='robot', paths=paths, editable=True)]
         context = copy.deepcopy((base or {}).get('context')) or dict(requirements=[a['goal']], constraints=d['constraints'],
             decisions=[], open_questions=['Operational configuration and reproduction conditions'], environment={})
+        if incident:
+            incident.update(basis_kind='reported_state' if base_id and base_id == incident['observed_state_id'] else 'working_reference',
+                            working_state_id=base_id, working_snapshot=snapshot)
         context['requirements'] = list(dict.fromkeys(context['requirements'] + [a['goal']]))
         # Preserve the actual source state as a parent: continuation is not a
         # brand-new import, and its initial diff must not label every file added.
         state = self._save_state(s, fx, n, d, snapshot, [base['id']] if base else [], hierarchy,
-            context, a['goal'], d['capture'], d['unverified'], copied_from=base['id'] if base else None)
+            context, a['goal'], d['capture'], d['unverified'], initial_incident=incident,
+            copied_from=base['id'] if base else None)
         d['active_state'] = state['id']; d['version'] += 1
         self._dev_save(s, fx, 'dev_sessions', d)
         link = dict(id=d['id'], project_id=p['id'], signal_id=(source or {}).get('id'),
                     source_revision=(source or {}).get('revision_id'), base_state=base_id if base else None,
                     goal=a['goal'], outcome='open', version=1, created_at=self.clock())
+        if incident:
+            link.update(incident=incident, basis_kind=incident['basis_kind'])
         self._dev_save(s, fx, 'product_sessions', link)
         if source:
             self._milestone(s, fx, n, s['dev_sessions'][d['id']], 'submission',
@@ -241,6 +312,7 @@ class ProductMixin:
         self._dev_human(actor); p = self._project(s, actor, a['project_id'])
         d = self._dev_session(s, actor, a['session_id'])
         require(d['zone'] == p['zone'], 'invalid_input', 'Session zone must match project')
+        self._project_selection(s,p,s.get('dev_states',{}).get(d.get('active_state')) or d)
         old = s.get('product_sessions', {}).get(d['id'])
         require(not old or old['project_id'] == p['id'], 'conflict', 'Session already linked to another project')
         link = old or dict(id=d['id'], project_id=p['id'], goal=d['title'], outcome='open', version=1, created_at=self.clock())
@@ -306,7 +378,8 @@ class ProductMixin:
             executions=len(executions), active_executions=len(active), outcome=link.get('outcome', 'open'))
 
     def cmd_product_overview(self, s, actor, a, fx, n, con):
-        projects = [p for p in s.get('product_projects', {}).values()
+        projects = [{**p,'production_version':s.get('production_policy_heads',{}).get(p['id'],{}).get('version')}
+                    for p in s.get('product_projects', {}).values()
                     if 'admin' in actor['permissions'] or 'zones' not in actor or p['zone'] in actor['zones']]
         ids = {p['id'] for p in projects}
         sessions = self.cmd_development_state(s, actor, {}, fx, n, con)['sessions']
@@ -330,8 +403,9 @@ class ProductMixin:
 
     def cmd_get_signal(self, s, actor, a, fx, n, con):
         signal = self._dev_get(s, 'product_signals', a['signal_id'])
-        self._project(s, actor, signal['project_id'])
-        return signal
+        p = self._project(s, actor, signal['project_id'])
+        incident = project_incident(self, s, actor, p, signal)
+        return {**signal, 'incident': incident, **self._production_context(s, actor, signal, con)} if incident else signal
 
     def cmd_session_details(self, s, actor, a, fx, n, con):
         d = self._dev_session(s, actor, a['session_id'])
@@ -340,6 +414,9 @@ class ProductMixin:
         state_id = a.get('state_id') or d.get('active_state')
         if state_id:
             require(self._continuity_state(s, actor, state_id)['session_id'] == d['id'], 'invalid_input', 'State belongs to another session')
+        if link.get('incident'):
+            result['investigated_source'] = investigated_source(s, link)
+            result.update(self._production_context(s,actor,result['investigated_source'],con))
         result.update(summary=self._session_summary(s, d), link=link,
             source=s.get('product_signals', {}).get(link.get('signal_id')),
             state=self.cmd_get_development_state(s, actor, {'state_id': state_id}, fx, n, con) if state_id else None,

@@ -6,6 +6,9 @@ contains a complete saved-file composition, not a mutable workspace pointer.
 import copy
 import difflib
 from .engineering_context import assess as engineering_assess
+from .studio_requirement_review import requirement_reviews
+from .incident import incident_report
+from .measurement_evidence import measurement_plan
 from . import requirement_traceability as trace
 from .development import in_scope
 from .model import require, uid, digest, identifier, Fault
@@ -34,14 +37,28 @@ class ContinuityMixin:
                       if left.get(p, {}).get('hash') != right.get(p, {}).get('hash'))
 
     def _save_state(self, s, effects, notices, d, snapshot, parents, hierarchy, context,
-                    summary, capture, unfinished, work_status='working', **extra):
+                    summary, capture, unfinished, work_status='working', *, initial_incident=None, **extra):
         manifest = self._manifest(s, snapshot)
+        incident = s.get('product_sessions', {}).get(d['id'], {}).get('incident') or initial_incident
         from .engineering_context import assess
         trace.assess(s, context, assess(context, manifest))  # Allow failed/unverified, reject invalid links.
         state = dict(id=uid('devstate'), session_id=d['id'], snapshot=snapshot,
             parents=parents, hierarchy=copy.deepcopy(hierarchy), context=copy.deepcopy(context),
             summary=summary, capture=copy.deepcopy(capture), unfinished=unfinished,
             work_status=work_status, created_at=self.clock(), **extra)
+        selected = {s['dev_states'][key].get('source_bundle') for key in parents}
+        selected.discard(None)
+        if snapshot in s.get('tool_bundles',{}):
+            selected.add(snapshot)
+        if selected:
+            require(len(selected)==1,'stale_basis','Start a fresh session to change the external input selection')
+            state['source_bundle'] = selected.pop()
+            project = s.get('product_sessions',{}).get(d['id'],{}).get('project_id')
+            require(not project or s['tool_bundles'][state['source_bundle']]['project_id']==project,
+                    'scope_denied','Working inputs belong to a different project')
+        if incident:
+            # Keep server-proven provenance outside the customer's free-form environment.
+            state['incident'] = copy.deepcopy(incident)
         # Component versions are immutable content combinations, including deletions.
         state['components'] = {node['id']: {'version': digest({p: info['hash'] for p, info in manifest.items()
             if in_scope(p, node['paths'])}), 'files': [p for p in sorted(manifest) if in_scope(p, node['paths'])],
@@ -72,7 +89,10 @@ class ContinuityMixin:
         return state
 
     def cmd_get_development_state(self, s, actor, a, fx, n, con):
-        state = self._continuity_state(s, actor, a['state_id'])
+        return self._development_view(s,actor,a['state_id'],con,preview=True)
+
+    def _development_view(self, s, actor, state_id, con, *, preview):
+        state = self._continuity_state(s, actor, state_id)
         manifest = self._manifest(s, state['snapshot'])
         evaluations = []
         for item in s.get('dev_evaluations', {}).values():
@@ -96,7 +116,7 @@ class ContinuityMixin:
         diffs = []
         before = self._manifest(s, s['dev_states'][state['parents'][0]]['snapshot']) if state['parents'] else {}
         preview_budget = 262144
-        for path in sorted(set(before) | set(manifest)):
+        for path in sorted(set(before) | set(manifest)) if preview else ():
             left, right = before.get(path), manifest.get(path)
             if (left or {}).get('hash') == (right or {}).get('hash'): continue
             diff = {'path': path, 'before': (left or {}).get('hash'), 'after': (right or {}).get('hash'),
@@ -113,8 +133,10 @@ class ContinuityMixin:
             if 'text' not in diff: diff['preview'] = 'binary_or_size_limit; restore saved files for inspection'
             diffs.append(diff)
         engineering = engineering_assess(state['context'], manifest)
-        return {'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
-            'diffs': diffs,
+        return {**requirement_reviews(s, actor, con, state), **incident_report(s, state),
+            'tool_inputs':self._tool_selection(s,state),
+            'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
+            'diffs': diffs, 'measurement_plan': measurement_plan(self, s, actor, con, state, manifest, engineering),
             'engineering': engineering,
             'requirement_coverage': {**trace.assess(s, state['context'], engineering),
                                      **trace.work_links(s, state, con)},
@@ -261,6 +283,7 @@ class ContinuityMixin:
 
     def cmd_select_development_state(self, s, actor, a, fx, n, con):
         state = self._continuity_state(s, actor, a['state_id'])
+        require(not self._tool_blocked(s,state),'stale_basis','Refresh tool inputs before selection')
         d = self._dev_session(s, actor, state['session_id'])
         # Reuse v0.11 generation invalidation and execution policy version checks.
         result = self.cmd_advance_development(s, actor, {'session_id': d['id'], 'version': a['version'],
@@ -271,6 +294,7 @@ class ContinuityMixin:
 
     def cmd_propose_state_adoption(self, s, actor, a, fx, n, con):
         state = self._continuity_state(s, actor, a['state_id'])
+        require(not self._tool_blocked(s,state),'stale_basis','Refresh tool inputs before adoption')
         d = self._dev_session(s, actor, state['session_id'])
         eid = 'continuity:' + d['id']; prior = s['entries'].get(eid)
         return self.cmd_propose(s, actor, {'title': 'Adopt development state: ' + state['summary'],

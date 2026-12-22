@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from .client import validate_url
 from .model import require
+from .interfaces import ENGINEERING, APP
 
 READ_TOOLS = set('context reviews events project_details session_details product_overview identity get_development_state list_development_states development_state get_change_review list_change_reviews related_review_context get_review_team review_automation_status get_evidence_view query_evidence get_validation_plan state why impact open history outcomes design review_context list_artifact_files read_artifact_chunk read_artifact_batch restore_artifact'.split())
 READ_TOOLS.add('render_evidence_view')
@@ -13,6 +14,7 @@ READ_TOOLS.update({'get_persistent_bot', 'list_persistent_memories', 'bot_inbox'
 DEVELOP_TOOLS = set('record capture_artifact begin_change checkpoint_change share_change integrate_changes submit_change_review respond_to_change_review create_work claim_work submit_work discuss'.split())
 DEVELOP_TOOLS.add('extract_json_evidence')
 DEVELOP_TOOLS.update({'studio_comment','studio_acknowledge','studio_import_update','studio_share_update','studio_sync_update','record_state_restore'})
+DEVELOP_TOOLS.add('studio_record_requirement_review')
 REVIEW_TOOLS = set('claim_change_review submit_specialist_review complete_change_review propose_review_work reflect_change_review claim_mentor_job check_mentor_job finish_mentor_job fail_mentor_job'.split())
 REVIEW_TOOLS.add('recover_mentor_job')
 READ_TOOLS.update({'get_bot_context', 'list_bot_memories', 'list_team_messages', 'get_team_proposal', 'get_crew_setup', 'list_crew_setups'})
@@ -63,3 +65,14 @@ def connection_config(client, url, token_file, profile, executable):
     return json.dumps({'mcpServers': {'gantry': {'type': 'stdio', 'command': command, 'args': args}}}, indent=2)+'\n'
 
 PROFILES['bot'].add('extract_json_evidence')
+
+PRODUCTION_READS = {'get_production_policy','get_production_unit','production_timeline','get_unit_investigation',
+                    'find_production_units','preview_unit_rework','get_unit_action','get_process_change'}
+PRODUCTION_WRITES = {'propose_unit_action','request_unit_checks','propose_process_change'}
+PROFILES['developer'].add('request_process_regression')
+PROFILES['read-only'].update(PRODUCTION_READS)
+for _profile in ('developer','bot'):
+    PROFILES[_profile].update(PRODUCTION_READS | PRODUCTION_WRITES)
+    PROFILES[_profile].update({'get_engineering_context','get_production_observation','get_tool_revision'})
+PROFILES['engineering'] = set(ENGINEERING)
+PROFILES['platform'] = set(APP)
