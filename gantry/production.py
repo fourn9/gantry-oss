@@ -1,37 +1,11 @@
 """Versioned as-built records. Customer stations supply measurements; no device I/O here."""
-from .continuity_adapter import SECRET
-from .model import canonical, digest, identifier, require, uid
+from .model import digest, identifier, require, uid
 from .production_checks import normalize, observed, project_checks, unit_view, validate_policy
+from .production_records import group_key, page, policy_key, safe_payload, unit_key
+from .production_cases import ProductionCasesMixin
 
 
-def unit_key(project_id, serial):
-    return 'serial_' + digest([project_id, identifier(serial)])
-
-
-def group_key(policy_id, check_id, code):
-    return 'symptom_' + digest([policy_id, check_id, code])
-
-
-def policy_key(project_id, version):
-    return 'inspection_' + digest([project_id, version])
-
-
-def safe_payload(data):
-    encoded = canonical(data).encode()
-    require(len(encoded) <= 96 * 1024 and not SECRET.search(encoded), 'invalid_input',
-            'Submit a bounded, sanitized report. Store larger evidence in a project artifact.')
-
-
-def page(s, con, collection, subject, args):
-    limit = args.get('limit', 50)
-    ids = con.execute('SELECT id FROM records WHERE collection=? AND subject_id=? AND created_seq>? '
-                      'ORDER BY created_seq,id LIMIT ?', (collection,subject,args.get('after',0),limit+1)).fetchall()
-    rows = [s[collection][r[0]] for r in ids[:limit]]
-    return {'items':rows, 'cursor':rows[-1]['created_seq'] if rows else args.get('after',0),
-            'has_more':len(ids)>limit}
-
-
-class ProductionMixin:
+class ProductionMixin(ProductionCasesMixin):
     def _factory_activity(self, s, actor, fx, n, policy, kind, ref, **details):
         pid = policy['project_id']
         record = {'id':uid('activity'), 'subject_id':pid, 'project_id':pid, 'policy_id':policy['id'],
@@ -93,7 +67,8 @@ class ProductionMixin:
         policy, station, _ = self._station(s, actor, a)
         unit = s.get('production_units', {}).get(unit_key(a['project_id'],a['unit']))
         return {'policy_version':policy['version'], 'expected_head':unit['head'] if unit else None,
-                'stages':station['stages'], 'fields':station.get('fields',{}), 'requests':[]}
+                'stages':station['stages'], 'fields':station.get('fields',{}),
+                'requests':self._station_requests(s, policy, station, unit)}
 
     def _factory_failure(self, s, actor, item, event, failures, fx, n, con):
         title = ', '.join(x['id'] + ' / ' + x['code'] for x in failures)
@@ -140,6 +115,8 @@ class ProductionMixin:
                  'conditions':{k:observed(v) for k,v in a['conditions'].items()},
                  'process_revision':observed(a['process_revision'])}
         checks = project_checks(policy, previous, event)
+        if 'request_id' in a:
+            self._ack_checks(s, fx, policy, station, previous, event)
         failures = [r for r in event['results'] if r['status']=='fail']
         faults = dict(previous.get('faults', {})) if previous.get('policy_id') == policy['id'] else {}
         if failures:

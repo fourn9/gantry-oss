@@ -72,6 +72,7 @@ DEVELOPMENT_TABLES += ('crew_setup_hosts', 'crew_setup_jobs')
 DEVELOPMENT_TABLES += ('studio_bot_requests', 'bot_handoffs')
 DEVELOPMENT_TABLES += ('production_policy_heads', 'production_policies', 'production_units',
                        'production_observations', 'production_activity', 'production_faults')
+DEVELOPMENT_TABLES += ('production_actions','production_requests','production_lessons')
 MANAGED = {"goal", "requirement", "design_document", "subsystem", "part_spec", "bom",
            "validation_plan", "unit", "zone", "interface", "policy", "principal", "relation"}
 RECORDED = {"hardware_rev", "software_version", "checkpoint", "calibration", "configuration",

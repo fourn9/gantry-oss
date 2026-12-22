@@ -400,7 +400,7 @@ class ProductMixin:
         signal = self._dev_get(s, 'product_signals', a['signal_id'])
         p = self._project(s, actor, signal['project_id'])
         incident = project_incident(self, s, actor, p, signal)
-        return {**signal, 'incident': incident} if incident else signal
+        return {**signal, 'incident': incident, **self._production_context(s, actor, signal, con)} if incident else signal
 
     def cmd_session_details(self, s, actor, a, fx, n, con):
         d = self._dev_session(s, actor, a['session_id'])

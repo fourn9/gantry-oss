@@ -75,6 +75,7 @@ class Service(ProductionMixin, BotIssuesMixin, CrewSetupJobsMixin, CrewSetupMixi
     READS |= {'automation_status', 'get_analysis'}
     READS |= {'product_overview', 'project_details', 'session_details', 'get_signal'}
     READS |= {'get_production_policy', 'get_station_work', 'get_production_unit', 'production_timeline'}
+    READS |= {'get_unit_investigation','find_production_units','preview_unit_rework','get_unit_action'}
     READS |= {'connection_context', 'inspect_connection', 'connection_review'}
     READS |= {'get_team_proposal', 'get_bot_context', 'list_bot_memories', 'list_team_messages', 'connection_team_read'}
 

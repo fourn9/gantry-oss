@@ -39,7 +39,27 @@ register('get_station_work', {**UNIT,'station':ID}, [*UNIT,'station'],
 OBSERVATION = {**UNIT, 'policy_version':I, 'station':ID, 'source_event_id':ID, 'stage':ID,
                'expected_head':NULL_ID, 'occurred_at':ID, 'process_revision':NULL_ID,
                'configuration':VALUES, 'conditions':CONDITIONS, 'touched':items(ID), 'results':items(RESULT)}
-register('record_production_event', {**OBSERVATION,'note':TEXT, 'artifact_revisions':items(ID,0,10)},
+register('record_production_event', {**OBSERVATION,'note':TEXT, 'artifact_revisions':items(ID,0,10),'request_id':ID},
          OBSERVATION, 'Append one authenticated observation with a full configuration and any check receipts.')
 register('get_production_unit', UNIT, UNIT, 'Inspect a serial, its actual configuration and per-check reuse evidence.')
 register('production_timeline', {**UNIT,**PAGE}, UNIT, 'Read the serial history in ledger order from a cursor.')
+
+CASE = {**UNIT,'check_id':ID}
+PIN = {**CASE,'failure_id':ID,'expected_head':ID}
+TASK = {'task_id':ID, 'fence':ID}
+register('get_unit_investigation', {**CASE,'failure_id':ID,'reference_unit':ID}, CASE,
+         'Compare an observed failure with a passing peer. Review compatible and excluded findings as leads.')
+register('find_production_units', {**PROJECT,'match':VALUES, **PAGE}, [*PROJECT,'match'],
+         'Filter a page of current, reported configurations. Continue until has_more is false.')
+register('preview_unit_rework', {**UNIT,'expected_head':ID,'policy_version':I,'changes':VALUES,'touched':items(ID)},
+         [*UNIT,'expected_head','policy_version','changes','touched'],
+         'Simulate reinspection scope against one pinned serial without changing evidence.')
+register('propose_unit_action', {**PIN, **TASK,'hypothesis':TEXT,'action':TEXT,'avoid':TEXT,'lesson_id':ID},
+         [*PIN,'hypothesis','action'], 'Submit an investigation plan. No hardware command or confirmed cause.')
+register('get_unit_action', {'action_id':ID}, ['action_id'], 'Inspect the plan, reinspection requests and confirmation.')
+register('request_unit_checks', {'action_id':ID,'expected_head':ID,'stage':ID,'station':ID, **TASK},
+         ['action_id','expected_head','stage','station'],
+         'Ask a delegated station for currently outstanding checks at one stage. Never powers equipment.')
+register('confirm_unit_resolution', {'action_id':ID,'expected_head':ID,'cause':TEXT,'resolution':TEXT,'reason':TEXT},
+         ['action_id','expected_head','cause','resolution','reason'],
+         'Confirm a specific repaired symptom using a later same-unit measurement. No release authority.')

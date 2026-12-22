@@ -60,11 +60,20 @@ GUIDE = {
     'finish': 'summary, rationale, unverified, status (completed/waiting/blocked/failed), assignments, integrate_changes, edits. For a requested experience check, a completed report must include experience_check: {verdict (supported_for_scope/contradicted/inconclusive),reason,action_ids}. Cite actual check actions; do not claim physical proof. Optional experience_uses: [{memory_id,action_ids,change,condition_check}] records actual experience use atomically with this report, without another turn. Use []/null or omit if none; retrieval alone is not use. Link non-rejected planned memories and actual saved action IDs from this attempt, explain the change and applicability check. Do not duplicate already recorded links. Use edits=[]; edit action saves intermediate work. Assignments: bot_id,state_id,kind (plan/develop/verify/integrate/report),title,completion,write_scope,dependencies,after_tasks, optional candidate_id and requirement_refs (explicit requirement/revision pairs; [] means exploration). Omitted child references inherit the parent task. Managers choose assignments; candidate tags isolate alternatives. Do not finish completed with unresolved blocking questions.'}
 
 
+FACTORY_ACTIONS = {
+    'unit_action':'propose_unit_action', 'unit_retest':'request_unit_checks',
+}
+FACTORY_GUIDE = {
+    'unit_action':'Propose a hypothesis and action for the linked failure. Use lesson_id only after checking applicability. Never authorizes a repair.',
+    'unit_retest':'Use a proposal ID, a current serial head, stage and delegated station. Only outstanding checks are requested. No hardware control.',
+}
+
+
 def _schema(properties, required=None):
     return {'type': 'object', 'properties': properties, 'required': list(properties) if required is None else required, 'additionalProperties': False}
 
 
-def action_schemas():
+def action_schemas(production=False):
     # Build from the authoritative contracts, not hand-maintained prose alone.
     schemas = {'finish': BOT_ANSWER, 'inspect_json': INSPECT_JSON_SCHEMA, 'observe': OBSERVE_SCHEMA,
         'plan_verification': VERIFICATION_SCHEMA,
@@ -77,7 +86,7 @@ def action_schemas():
                             'limit': {'type':'integer','minimum':1,'maximum':65536}}, ['pointer']),
         'inspect': _schema({'task_id': S, 'pointer': {'type':'string'}, 'offset': {'type':'integer','minimum':0},
                             'limit': {'type':'integer','minimum':1,'maximum':65536}}, ['task_id'])}
-    for name, op in {**API_ACTIONS, 'integrate': 'integrate_bot_task', 'resolve': 'resolve_bot_question', 'team': 'propose_bot_team',
+    for name, op in {**API_ACTIONS, **(FACTORY_ACTIONS if production else {}), 'integrate': 'integrate_bot_task', 'resolve': 'resolve_bot_question', 'team': 'propose_bot_team',
                      'records': 'get_bot_records', 'requirements': 'get_bot_requirements', 'issue': 'get_bot_issue', 'issues': 'list_bot_issues',
                      'extract_evidence': 'extract_json_evidence'}.items():
         schema = json.loads(json.dumps(CONTRACTS[op]['schema']))
@@ -281,6 +290,11 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
         write_file(workspace, args['path'], updated, args['expected_hash'])
         return {'path': args['path'], 'hash': hashlib.sha256(updated).hexdigest()}
     if action == 'tool': return _tool(client, ref, config, args, workspace, step, scope, context['zone'])
+    if action in FACTORY_ACTIONS:
+        require(context.get('production') and context['task'].get('studio_mode') != 'ask',
+                'scope_denied', 'A production investigation is required')
+        validate(args, action_schemas(production=True)[action])
+        return _api_effect(client, FACTORY_ACTIONS[action], {**args, **ref}, step, key)
     if action in API_ACTIONS:
         require(not set(args) & {'task_id', 'fence', 'basis', 'intent'}, 'invalid_input', 'Task identity is supplied by the runtime')
         return _api_effect(client, API_ACTIONS[action], {**args, **ref}, step, key)
@@ -390,7 +404,9 @@ def _publish_tool_evidence(client, ref, config, workspace, saved, marker, key):
 def action_input(full, workspace, config, last_result, number):
     from .bot_execution import _input, _fit_optional_previews
     context = _input(full, workspace)
-    context.update(action_guide=GUIDE, action_schemas=action_schemas(),
+    production = bool(full.get('production') and full['task'].get('studio_mode') != 'ask'
+                      and not full['task'].get('reply_request_id'))
+    context.update(action_guide={**GUIDE, **(FACTORY_GUIDE if production else {})}, action_schemas=action_schemas(production),
         available_tools=config.get('local_tools', {}), tool_evidence=config.get('tool_evidence', {}),
         last_result=result_preview(last_result), round=number,
         instruction=context['instruction'] + ' Choose ONE action each turn; put its JSON object in arguments_json. '
@@ -426,7 +442,11 @@ def run_actions(client, initial, ref, infer, config, root):
                 context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
             persist(input_path, context)
             with span(step, 'model'):
-                receipt = infer(context, SCHEMA, step/'model'); validate(receipt['output'], SCHEMA)
+                schema = SCHEMA
+                if 'unit_action' in context['action_schemas']:
+                    schema = {**SCHEMA, 'properties':{**SCHEMA['properties'],
+                              'action':{'enum':[*SCHEMA['properties']['action']['enum'], *FACTORY_ACTIONS]}}}
+                receipt = infer(context, schema, step/'model'); validate(receipt['output'], schema)
             saved = {'phase': 'prepared', 'receipt': receipt, 'before': safe_fingerprint(workspace),
                      'input_state': full['development']['state']['id'],
                      'discussion_version': context['task']['discussion_version']}

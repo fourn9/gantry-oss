@@ -336,6 +336,10 @@ class BotDevelopmentMixin:
             from .bot_experience_checks import view
             result['experience_check'] = view(self, s, actor, task, con)
         result.update(self._studio_bot_context(s, task))
+        link = s.get('product_sessions', {}).get(task['session_id'], {})
+        signal = s.get('product_signals', {}).get(link.get('signal_id'))
+        if signal and signal['revision_id'] == link.get('source_revision'):
+            result.update(self._production_context(s, actor, signal, con))
         result['onboarding'] = self._crew_setup_context(s, actor, task)
         if task.get('handoff_from'):
             result['handoff'] = copy.deepcopy(s['bot_handoffs'][task['handoff_from']])

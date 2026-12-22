@@ -64,3 +64,10 @@ def connection_config(client, url, token_file, profile, executable):
     return json.dumps({'mcpServers': {'gantry': {'type': 'stdio', 'command': command, 'args': args}}}, indent=2)+'\n'
 
 PROFILES['bot'].add('extract_json_evidence')
+
+PRODUCTION_READS = {'get_production_policy','get_production_unit','production_timeline','get_unit_investigation',
+                    'find_production_units','preview_unit_rework','get_unit_action'}
+PRODUCTION_WRITES = {'propose_unit_action','request_unit_checks'}
+PROFILES['read-only'].update(PRODUCTION_READS)
+for _profile in ('developer','bot'):
+    PROFILES[_profile].update(PRODUCTION_READS | PRODUCTION_WRITES)

@@ -193,3 +193,122 @@ class Inspection(Line):
         self.send('other','precheck', {'power':'pass'}, configuration={})
         self.assertEqual(self.read('other')['checks']['power']['decision'],'rerun')
         self.assertIn('pcb', self.read('other')['missing'])
+
+
+class CaseFixtures(Line):
+    def setUp(self):
+        super().setUp()
+        self.call('configure_production', **self.policy)
+        self.agent, _ = self.member('engineer', 'agent-developer')
+
+    def case(self, unit, **kwargs):
+        return self.call('get_unit_investigation', project_id=self.pid, unit=unit,
+                         check_id='detect', token=self.agent, **kwargs)
+
+    def action(self, unit, **kwargs):
+        return self.call('propose_unit_action', project_id=self.pid, unit=unit, token=self.agent,
+            failure_id=self.heads[unit], expected_head=self.heads[unit], check_id='detect',
+            hypothesis='Old profile', action='Compare the installed camera with the selected profile',
+            avoid='Replacing wiring before comparison', **kwargs)
+
+    def repair(self, unit, action_id):
+        self.send(unit,'rework', touched=['configuration'])
+        ref = dict(action_id=action_id, expected_head=self.heads[unit], station='bench', stage='provisioning')
+        request = self.call('request_unit_checks',token=self.agent, **ref)
+        tasks = self.call('get_station_work',project_id=self.pid,station='bench',unit=unit)
+        self.assertEqual(tasks['requests'][0]['checks'], ['detect','image'])
+        self.assertEqual(tasks['requests'][0]['id'],request['id'])
+        self.deny('invalid_input','record_production_event',**self.event(unit,'provisioning',
+            {'image':'pass'},request_id=request['id']))
+        retest = self.send(unit,'provisioning', {'detect':'pass','image':'pass'}, request_id=request['id'])
+        self.assertEqual(self.call('get_station_work',project_id=self.pid,station='bench',unit=unit)['requests'],[])
+        self.deny('stale_basis','request_unit_checks',token=self.agent, **ref)
+        self.assertEqual(self.call('get_unit_action',action_id=action_id)['requests'][0]['receipt_id'],
+                         retest['observation_id'])
+        return dict(action_id=action_id,expected_head=self.heads[unit],cause='Wrong camera profile',
+                    resolution='Installed matching configuration',reason='Matched the serial and checked capture')
+
+    def resolve(self, unit):
+        self.prepare(unit)
+        proposal = self.action(unit)
+        return self.call('confirm_unit_resolution', **self.repair(unit, proposal['id']))
+
+
+class Cases(CaseFixtures):
+    def test_failure_context_lessons_and_exact_scope(self):
+        self.prepare('36',bad=False)
+        earlier = self.resolve('12')
+        failure = self.prepare('37')
+        view = self.case('37')
+        self.assertEqual(view['matched_lessons'][0]['id'],earlier['id'])
+        self.assertEqual(view['matched_lessons'][0]['author'], 'engineer')
+        self.assertEqual(view['matched_lessons'][0]['confirmed_by'], 'admin')
+        self.assertEqual(view['comparison']['differences']['configuration'],{'before':'1.5','after':'1.4'})
+        self.assertFalse(view['cause_confirmed'])
+        self.assertEqual(view['distinct_units'],2)
+        self.assertFalse(view['recurring'])
+        reference = self.case('37',reference_unit='36')
+        self.assertEqual(reference['comparison']['unit'],'36')
+        self.assertEqual(reference['failure']['id'], failure['observation_id'])
+        found = self.call('find_production_units',project_id=self.pid,match={'configuration':'1.4'})
+        self.assertEqual([row['unit'] for row in found['items']],['37'])
+        self.prepare('45',configuration=dict(self.target,configuration='1.4',camera='C'))
+        other = self.case('45')
+        self.assertEqual(other['matched_lessons'],[])
+        self.assertIn('input:camera',other['excluded_lessons'][0]['reasons'])
+        self.deny('stale_basis','propose_unit_action',project_id=self.pid,unit='45',check_id='detect',
+            failure_id=self.heads['45'],expected_head=self.heads['45'],hypothesis='Same',action='Retry',lesson_id=earlier['id'])
+        self.assertTrue(other['recurring'])
+        self.deny('invalid_input','get_unit_investigation',project_id=self.pid,unit='37',check_id='detect',reference_unit='45')
+        self.send('45','provisioning',{'detect':'CAM_FAIL'})
+        self.assertEqual(self.case('45')['distinct_units'],3)
+        proposed = self.action('37',lesson_id=earlier['id'])
+        self.assertEqual(proposed['lesson_id'],earlier['id'])
+        self.assertTrue(self.call('replay')['matched'])
+
+    def test_prerequisite_exception_and_invalid_approval(self):
+        self.resolve('12')
+        bad = dict(self.target,configuration='1.4')
+        self.send('37','precheck',{'power':'pass','optics':'NO_LENS'},configuration=bad)
+        self.send('37','provisioning',{'detect':'CAM_FAIL'},configuration=bad)
+        report = self.case('37')
+        self.assertFalse(report['matched_lessons'])
+        self.assertIn('upstream:optics',report['excluded_lessons'][0]['reasons'])
+        blocked = self.action('37')
+        self.deny('invalid_input','request_unit_checks',action_id=blocked['id'],expected_head=self.heads['37'],
+                  station='bench',stage='provisioning')
+        self.prepare('45')
+        proposal = self.action('45')
+        ref = dict(action_id=proposal['id'],expected_head=self.heads['45'],cause='x',resolution='y',reason='z')
+        self.deny('evidence_invalid','confirm_unit_resolution', **ref)
+        confirm = self.repair('45',proposal['id'])
+        self.deny('unauthorized','confirm_unit_resolution', token=self.agent,**confirm)
+        self.call('confirm_unit_resolution', **confirm)
+        self.deny('conflict','confirm_unit_resolution',**confirm)
+        self.send('45','rework',touched=['camera'])
+        self.deny('stale_basis','confirm_unit_resolution',**confirm)
+
+    def test_stale_request_expires_and_wrong_serial_cannot_answer(self):
+        self.prepare('37')
+        proposal = self.action('37')
+        ref = dict(action_id=proposal['id'],expected_head=self.heads['37'],station='bench',stage='provisioning')
+        request = self.call('request_unit_checks',token=self.agent, **ref)
+        self.deny('conflict','request_unit_checks',token=self.agent, **ref)
+        self.deny('stale_basis','record_production_event',**self.event('36','provisioning',
+            {'detect':'pass','image':'pass'},request_id=request['id']))
+        self.send('37','rework',touched=['camera'])
+        self.assertEqual(self.call('get_unit_action',action_id=proposal['id'])['requests'][0]['status'],'stale')
+        self.deny('stale_basis','record_production_event',**self.event('37','provisioning',
+            {'detect':'pass','image':'pass'},request_id=request['id']))
+
+    def test_change_preview_matches_receipt_without_mutating(self):
+        self.prepare('36',bad=False)
+        before = self.read('36')
+        args = dict(project_id=self.pid,unit='36',expected_head=before['head'],policy_version=1,
+                    changes={'configuration':'1.4'},touched=['configuration'])
+        preview = self.call('preview_unit_rework',token=self.agent,**args)
+        self.assertEqual(self.read('36'),before)
+        self.assertTrue(preview['hypothetical'])
+        self.send('36','rework',configuration=dict(self.target,configuration='1.4'), touched=['configuration'])
+        self.assertEqual(preview['checks'],self.read('36')['checks'])
+        self.deny('stale_basis','preview_unit_rework',**args)
