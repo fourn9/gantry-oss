@@ -127,14 +127,23 @@ class DevelopmentMixin:
         for table in ('dev_contracts', 'dev_executions', 'dev_milestones', 'dev_steps'):
             result[table[4:]] = [copy.deepcopy(v) for v in s.get(table, {}).values() if v['session_id'] == d['id']]
         from .requirement_traceability import stale_refs
+        blocked = {}
         for c in result['contracts']:
             c['stale_requirements'] = stale_refs(s, c.get('requirement_refs', []))
-            c['applicable'] = c['input_snapshot'] == d['snapshot'] and c['generation'] == d['generation'] and not c['stale_requirements']
+            reasons = self._external_blocks(s,c)
+            if c['stale_requirements']:
+                reasons.append('stale_requirements')
+            blocked[c['id']] = reasons
+            c['applicable'] = c['input_snapshot'] == d['snapshot'] and c['generation'] == d['generation'] and not reasons
         for e in result['executions']:
-            contract = s.get('dev_contracts', {}).get(e.get('contract_id'), {})
-            stale = stale_refs(s, contract.get('requirement_refs', []))
-            e['continuation_allowed'] = e['status'] == 'running' and not stale
-            e['continuation_reasons'] = ['stale_requirements'] if stale else []
+            reasons = list(blocked.get(e.get('contract_id'),[]))
+            if e['status']=='running' and e['origin']=='delegated':
+                if e['generation'] != d['generation']:
+                    reasons.append('stale_basis')
+                if e['policy_version'] != d['version']:
+                    reasons.append('cancelled_or_revoked')
+            e['continuation_allowed'] = e['status']=='running' and not reasons
+            e['continuation_reasons'] = reasons
         return result
 
     def cmd_mentor_context(self, s, actor, a, effects, notices, con):
@@ -235,16 +244,22 @@ class DevelopmentMixin:
         self._dev_save(s, effects, 'dev_milestones', m)
         return self._dev_save(s, effects, 'dev_contracts', c)
 
+    def _external_blocks(self, s, c):
+        reasons = []
+        if c.get('process_change_id') and not self._process_contract_current(s,c):
+            reasons.append('production_basis_changed')
+        basis = s.get('dev_states',{}).get(c.get('input_state')) or {'snapshot':c['input_snapshot']}
+        if self._tool_blocked(s,basis):
+            reasons.append('tool_inputs_changed')
+        return reasons
+
     def _dev_reasons(self, s, actor, d, c):
         from .requirement_traceability import stale_refs
         reasons = ['stale_requirements'] if stale_refs(s, c.get('requirement_refs', [])) else []
         if s.get('product_sessions', {}).get(d['id'], {}).get('outcome', 'open') != 'open': reasons.append('session_not_open')
         if d['mode'] != 'execute': reasons.append('mode_disabled')
         if c['status'] != 'proposed': reasons.append('not_ready')
-        if c.get('process_change_id') and not self._process_contract_current(s,c):
-            reasons.append('production_basis_changed')
-        if self._tool_blocked(s,s.get('dev_states',{}).get(c.get('input_state')) or {'snapshot':c['input_snapshot']}):
-            reasons.append('tool_inputs_changed')
+        reasons.extend(self._external_blocks(s,c))
         if (c.get('process_change_id') or c.get('engineering_check')) and not (
                 actor['kind']=='human' or actor.get('service_role')=='service-runner'):
             reasons.append('independent_runner_required')
@@ -353,10 +368,10 @@ class DevelopmentMixin:
         if not valid: reasons.append('stale_basis')
         if e['origin'] == 'delegated':
             c = self._dev_get(s, 'dev_contracts', e['contract_id'])
-            if c.get('process_change_id') and not self._process_contract_current(s,c):
-                valid = False; reasons.append('production_basis_changed')
-            if self._tool_blocked(s,s.get('dev_states',{}).get(c.get('input_state')) or {'snapshot':c['input_snapshot']}):
-                valid = False; reasons.append('tool_inputs_changed')
+            external = self._external_blocks(s,c)
+            if external:
+                valid = False
+                reasons.extend(external)
             from .requirement_traceability import stale_refs
             if stale_refs(s, c.get('requirement_refs', [])):
                 valid = False; reasons.append('stale_requirements')

@@ -194,17 +194,18 @@ def _run_locked(client, contract_id, recipes, root, interval):
         # Check server cancellation/deadline before launching anything.
         current = client.call('development_state', {'session_id': j['execution']['session_id']})
         e = next(x for x in current['executions'] if x['id'] == j['execution']['id'])
-        require(e.get('continuation_allowed', True), 'stale_basis', 'Execution requirements changed; reassess before launch')
-        require(e['status'] == 'running' and e['deadline'] > time.time_ns() // 1000000,
-                'execution_expired', 'Execution cancelled or expired before launch; reconcile without running')
+        require(e['status'] in {'running','cancelling'},'execution_expired','Execution already terminal')
+        launch = e.get('continuation_allowed', True) and e['status']=='running' and e['deadline'] > time.time_ns()//1000000
         j.update(job_id=uid('job'), missing=[], previous=fingerprint(workspace), outbox=[])
-        if 'measurement' in j['recipe']:
+        if launch and 'measurement' in j['recipe']:
             manifest = client.call('restore_artifact', {'revision_id': e['input_snapshot'], 'metadata_only': True})
             runner_measurement.prepare(root, j, manifest['manifest']['files'])
-        if j.get('measurement', {}).get('problems'):
+        if not launch or j.get('measurement', {}).get('problems'):
             for name in ('stdout.log', 'stderr.log'):
                 (root/name).touch()
-            j.update(phase='collecting', execution_status='failed', exit_code=-1)
+            if not launch:
+                j['missing'].append('not_launched:' + ','.join(e.get('continuation_reasons') or ['cancelled_or_expired']))
+            j.update(phase='collecting', execution_status='failed' if launch else 'cancelled', exit_code=-1)
             persist(journal, j)
         else:
             j['phase'] = 'launched'
@@ -249,7 +250,8 @@ def _run_locked(client, contract_id, recipes, root, interval):
                 'logs_snapshot': logs['revision_id'], 'exit_code': j['exit_code'],
                 'execution_status': j['execution_status'], 'capture': {'scope': 'final_saved_workspace', 'missing': sorted(set(gaps + j['missing']))},
                 'unverified': ['physical behavior beyond the declared completion check'],
-                'summary': 'External recipe finished; completion checked against fixed contract',
+                'summary': ('External recipe was not launched' if any(x.startswith('not_launched:') for x in gaps+j['missing'])
+                            else 'External recipe finished. Completion checked against fixed contract.'),
                 'hypothesis': j['contract']['hypothesis'], 'rationale': j['contract']['rationale']}
         if 'measurement' in j:
             args['measurement_capture'] = {k: j['measurement'][k] for k in ('plan_path', 'check_id')}

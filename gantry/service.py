@@ -216,6 +216,8 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
                 last_seq = con.execute("SELECT COALESCE(MAX(seq),0) FROM events").fetchone()[0]
                 s = self.store.state(con, last_seq)
             actor = self._authenticate(con, s, token, command)
+            if actor.get('service_role') == 'service-runner':
+                self._runner_artifacts(s,actor,command,args,con)
             # Legacy aggregate queries predate scoped sessions; fail closed for scoped actors.
             if 'zones' in actor and 'admin' not in actor['permissions']:
                 require(command not in {'state','design','diff','history','impact','open','reviews','why',
@@ -556,6 +558,33 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
         if kind == "eval_result": n.append({"type": "validation_completed", "target": data.get("design_revision", eid), "zones": [zone]})
         return e
 
+    def _runner_artifacts(self, s, actor, command, args, con):
+        """A station or session binding is not a credential for the entire artifact store."""
+        if command in {'restore_artifact','list_artifact_files','read_artifact_chunk','read_artifact_batch'}:
+            refs = {args['revision_id']}
+        elif command=='capture_artifact':
+            refs = {ref['revision_id'] for parts in args.get('assembled_files',{}).values() for ref in parts}
+        elif command in {'finish_execution','record_execution_step'}:
+            refs = {args[k] for k in ('snapshot','output_snapshot','logs_snapshot') if k in args}
+        elif command=='record_state_evaluation':
+            require(s.get('dev_executions',{}).get(args['execution_id'],{}).get('actor')==actor['id'],
+                    'scope_denied','Use this Runner’s own execution')
+            return
+        else:
+            return
+        for ref in refs:
+            item = s['revisions'].get(ref,{})
+            if item.get('runner_capture')==actor['id']:
+                continue
+            running = con.execute("""SELECT id FROM records WHERE collection='dev_executions'
+                AND COALESCE(json_extract(body,'$.value.actor'),json_extract(body,'$.actor'))=?
+                AND COALESCE(json_extract(body,'$.value.input_snapshot'),json_extract(body,'$.input_snapshot'))=?
+                AND COALESCE(json_extract(body,'$.value.status'),json_extract(body,'$.status'))='running'""",
+                (actor['id'],ref))
+            require(any(s['dev_executions'][key].get('deadline',0)>self.clock()
+                        and actor['id'] in s['dev_sessions'][s['dev_executions'][key]['session_id']]['actors']
+                        for key, in running),'scope_denied','Runner needs an assigned input or its own capture')
+
     def cmd_capture_artifact(self, s, actor, a, fx, n, con):
         self.allowed(actor, "record"); zone = a.get("zone", "root"); self.zone_write(actor, zone)
         require(zone in s["entries"] and s["entries"][zone]["type"] == "zone", "invalid_input", "Unknown zone")
@@ -584,6 +613,8 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
                         {"files": manifest, "capture_scope": a.get("capture_scope", "files_only"),
                          "missing_dependencies": a.get("missing_dependencies", []),
                          "source": a.get("source"), "restorable": True}, None)
+        if actor.get('service_role')=='service-runner':
+            e['runner_capture'] = actor['id']
         self._save_entry(s, fx, e)
         return e
 

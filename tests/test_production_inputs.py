@@ -1,6 +1,7 @@
 """Apps compose native revisions. Developers share a basis across tools."""
 import base64
 import secrets
+import sys
 
 from gantry.model import digest
 from gantry.service import token_hash
@@ -56,6 +57,9 @@ class Inputs(fixture.Line):
         self.assertTrue(self.call('check_execution',contract_id=request['id'])['allowed'])
         run = self.call('start_execution',contract_id=request['id'],version=request['version'])['execution']
         new = self.submit('cad','2','1')
+        live = self.call('development_state',session_id=run['session_id'])['executions'][0]
+        self.assertFalse(live['continuation_allowed'])
+        self.assertIn('tool_inputs_changed',live['continuation_reasons'])
         detail = self.call('get_tool_inputs',token=self.app,project_id=self.pid,snapshot=snap)
         self.assertTrue(detail['blocked'])
         self.assertIn(new['id'], [item['latest_id'] for item in detail['inputs']])
@@ -77,6 +81,46 @@ class Inputs(fixture.Line):
         check = self.call('request_engineering_check',token=self.agent,**self.check(historic))
         self.assertTrue(self.call('check_execution',contract_id=check['id'])['allowed'])
         self.assertTrue(self.call('replay')['matched'])
+
+    def test_runner_checks_source_again_after_restore_before_launch(self):
+        from unittest.mock import patch
+        from test_development import LocalClient
+        from gantry import runner
+        snap = self.call('compose_tool_inputs',token=self.app,**self.args)['snapshot']
+        recipe = {'argv':[sys.executable,'-I','-c','print("should never run")'],'timeout_seconds':10}
+        self.recipe = digest(recipe)
+        base = self.configure(snap)
+        check = self.call('request_engineering_check',token=self.agent,**self.check(base))
+        client = LocalClient(self.service,self.token)
+        restore = runner.restore_files
+        def change_during_restore(*args,**kwargs):
+            result = restore(*args,**kwargs)
+            self.submit('cad','2','1')
+            return result
+        with patch.object(runner,'restore_files',change_during_restore),patch.object(runner.subprocess,'Popen',
+                side_effect=AssertionError('attempted to run obsolete inputs')):
+            record = runner.run_contract(client,check['id'],{'check':recipe},self.directory.parent/'runs',.02)
+        self.assertFalse(record['valid'])
+        self.assertEqual(record['status'],'cancelled')
+        self.assertIn('tool_inputs_changed',record['reasons'])
+        self.assertEqual(record,runner.run_contract(client,check['id'],{'check':recipe},self.directory.parent/'runs',.02))
+
+    def test_runner_can_read_only_its_inputs_and_own_captures(self):
+        snap = self.call('compose_tool_inputs',token=self.app,**self.args)['snapshot']
+        base = self.configure(snap)
+        d = self.call('get_engineering_context',state_id=base)
+        runner,_ = self.member('runner','service-runner',[dict(session_id=d['session_id'],version=d['delegation']['version'])])
+        check = self.call('request_engineering_check',token=self.agent,**self.check(base))
+        self.deny('scope_denied','restore_artifact',token=runner,revision_id=snap)
+        self.call('start_execution',token=runner,contract_id=check['id'],version=check['version'])
+        self.assertEqual(self.call('restore_artifact',token=runner,revision_id=snap)['revision_id'],snap)
+        other = self.upload()
+        self.deny('scope_denied','restore_artifact',token=runner,revision_id=other)
+        self.deny('scope_denied','list_artifact_files',token=runner,revision_id=other)
+        self.deny('scope_denied','capture_artifact',token=runner,files={},
+                  assembled_files={'x':[{'revision_id':other,'path':'config.py'}]})
+        mine = self.call('capture_artifact',files={'result':'YQ=='},token=runner)['revision_id']
+        self.assertEqual(self.call('restore_artifact',token=runner,revision_id=mine)['files'],{'result':'YQ=='})
 
     def test_foreign_and_ambiguous_sources_are_never_composed(self):
         other = self.call('save_project',name='Other',description='Unrelated')['id']
