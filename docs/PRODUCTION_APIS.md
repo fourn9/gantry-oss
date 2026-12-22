@@ -44,6 +44,13 @@ print(bridge.describe("submit_tool_revision")["schema"])
 
 Every client has `call(operation, arguments, key=None)`. Use separate credentials even when the same application hosts several clients.
 
+Export OpenAPI 3.1 request descriptions from the checkout without connecting to a workspace. Use your workspace base URL in place of the `.invalid` placeholder. Each response uses the common envelope. The operation-specific value of `result` is intentionally open. `x-service-roles` records the service identity allowlists for Platform, with an empty list for operations unavailable to these services. Membership and scope checks still apply.
+
+```sh
+PYTHONPATH=. python3 examples/export_openapi.py engineering > engineering.openapi.json
+PYTHONPATH=. python3 examples/export_openapi.py platform > platform.openapi.json
+```
+
 | Identity | Boundary |
 | --- | --- |
 | Human workspace owner | Set up projects, monitoring, station policy, membership and delegations. The project owner or human administrator confirms a finding and attests to external application. |
