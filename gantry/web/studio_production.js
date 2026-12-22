@@ -89,14 +89,15 @@ export function caseView(project,d,actor,policy){
   const symptom=event.results.find(r=>r.id===d.check_id);
   const peer=d.comparison;
   const leads=d.matched_lessons.map(l=>`<li><a href="${failureURL(project.id,l.unit,d.check_id,l.failure_id)}">Unit ${e(l.unit)}</a> · ${e(l.cause)}
-    ${l.available_at_failure===false?'<br>Confirmed after this failure.':''}
+    ${l.available_at_report===false?'<br>Confirmed after this report.':''}
     <p>${e(l.resolution)}${l.avoid?'<br>Avoid · '+e(l.avoid):''}</p></li>`).join('');
   const usable=unit.policy_id===policy.id&&unit.faults[d.check_id]===event.id&&!d.cause_confirmed;
   const owner=actor?.id===project.owner||actor?.permissions?.includes('admin');
   const actions=d.actions.map(a=>{
     const request=usable&&d.request_options?.length&&canAct(actor,'request_unit_checks','work');
     const confirm=usable&&owner&&unit.checks[d.check_id]?.decision==='measured'&&canAct(actor,'confirm_unit_resolution','work',true);
-    return `<li>${e(a.author)} · ${e(a.hypothesis)}<p>${e(a.action)}</p>${buttons([
+    const lead=a.lead?`<a href="${failureURL(project.id,a.lead.unit,a.lead.check_id,a.lead.failure_id)}">Based on unit ${e(a.lead.unit)}</a>`:'';
+    return `<li>${e(a.bot_id||a.author)} · ${e(a.hypothesis)}<p>${e(a.action)}${a.avoid?'<br>Avoid · '+e(a.avoid):''}</p>${lead}${buttons([
       actionButton('plant-action','Request history',d,a.id),request?actionButton('plant-retest','Request checks',d,a.id):'',
       confirm?actionButton('plant-confirm','Confirm finding',d,a.id):''])}</li>`;
   }).join('');
@@ -174,11 +175,24 @@ export function productionActions({api,modal,toast}){
         (info.requests_truncated?'<p>Showing the latest 50 requests.</p>':'')+'</div>',null);
     },
     'plant-process':async id=>modal('Process change',changeReport(await api('get_process_change',{process_change_id:id})),null),
-    'plant-plan':(id,el)=>{
+    'plant-plan':async(id,el)=>{
       const pin=pinned(el), post=formCommand(api,'propose_unit_action');
-      modal('Propose action',text('Hypothesis','hypothesis')+text('Proposed action','action')+
+      const {expected_head,...query}=pin;
+      const d=await api('get_unit_investigation',query);
+      const u=d.current;
+      if(u.head!==expected_head||u.policy_id!==u.current_policy_id||d.cause_confirmed||
+         u.faults[pin.check_id]!==pin.failure_id||!u.rerun.includes(pin.check_id))
+        throw new Error('Scope changed. Refresh the unit.');
+      const options=expected_head===pin.failure_id?d.matched_lessons.map(l=>
+        `<option value="${e(l.id)}">Unit ${e(l.unit)} · ${e(l.cause.slice(0,80))}</option>`).join(''):'';
+      const source=options?`<label>Prior finding<select name="lesson_id"><option value="">No prior finding</option>${options}</select></label>`:'';
+      modal('Propose action',source+text('Hypothesis','hypothesis')+text('Proposed action','action')+
+        '<label>What to avoid (optional)<input name="avoid" maxlength="2000"></label>'+
         '<p>Records a proposal for unit '+e(pin.unit)+'. No equipment will be operated.</p>',async form=>{
-        await post({...pin,...Object.fromEntries(new FormData(form))});
+        const fields=new FormData(form);
+        const plan={hypothesis:fields.get('hypothesis'),action:fields.get('action')};
+        for(const key of ['lesson_id','avoid'])if(fields.get(key)?.trim())plan[key]=fields.get(key);
+        await post({...pin,...plan});
         toast('Proposal recorded');
       },'Save proposal');
     },

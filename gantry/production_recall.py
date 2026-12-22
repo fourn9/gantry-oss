@@ -58,7 +58,8 @@ def recalled(s, con, group, scope, failure):
         if reasons:
             excluded.append({'id':key, 'unit':lesson['unit'], 'reasons':reasons})
         else:
-            accepted.append({**lesson,'available_at_failure':lesson['created_seq']<failure['created_seq']})
+            # Offline stations can deliver a report after the physical failure.
+            accepted.append({**lesson,'available_at_report':lesson['created_seq']<failure['created_seq']})
     return {'matched_lessons':accepted[:10], 'excluded_lessons':excluded[:10],
             'lessons_truncated':len(recent)>10 or len(accepted)>10 or len(excluded)>10}
 

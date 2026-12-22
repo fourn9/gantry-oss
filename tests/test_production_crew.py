@@ -14,7 +14,7 @@ class CrewCase(fixture.CaseFixtures):
         event = self.prepare('37')
         report = self.call('get_signal',signal_id=event['signal_id'])
         self.assertEqual(report['production']['failures'][0]['matched_lessons'][0]['id'],lesson['id'])
-        self.assertTrue(report['production']['failures'][0]['matched_lessons'][0]['available_at_failure'])
+        self.assertTrue(report['production']['failures'][0]['matched_lessons'][0]['available_at_report'])
         bundle = self.call('create_product_session',project_id=self.pid,title='Find camera mismatch',
             goal='Identify matching profile',snapshot=self.upload(),signal_id=event['signal_id'],
             source_revision=report['revision_id'],incident_basis=report['incident']['basis_id'])

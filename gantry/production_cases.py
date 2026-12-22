@@ -87,8 +87,14 @@ class ProductionCasesMixin:
         case_id = lesson_key(oid,check)
         confirmed = s.get('production_lessons',{}).get(case_id)
         action_ids = recent_ids(con,'production_actions',case_id,6)
-        actions = [{k:s['production_actions'][key][k] for k in ('id','author','hypothesis','action')}
-                   for key in action_ids[:5]]
+        actions = []
+        for key in action_ids[:5]:
+            plan = s['production_actions'][key]
+            action = {k:plan[k] for k in ('id','author','bot_id','hypothesis','action','avoid') if k in plan}
+            if plan.get('lesson_id'):
+                lead = s['production_lessons'][plan['lesson_id']]
+                action['lead'] = {k:lead[k] for k in ('id','failure_id','unit','check_id','measurement_id')}
+            actions.append(action)
         improvements = []
         for key in recent_ids(con,'process_changes',case_id,6):
             record = s['process_changes'][key]
@@ -290,6 +296,6 @@ class ProductionCasesMixin:
             for lesson in detail['matched_lessons'][:3]:
                 short['matched_lessons'].append({k:lesson[k][:400] for k in
                     ('id','unit','cause','action','resolution','avoid','measurement_id') if k in lesson})
-                short['matched_lessons'][-1]['available_at_failure'] = lesson['available_at_failure']
+                short['matched_lessons'][-1]['available_at_report'] = lesson['available_at_report']
             context['failures'].append(short)
         return {'production':context}

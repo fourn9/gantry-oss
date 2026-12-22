@@ -274,7 +274,7 @@ class Cases(CaseFixtures):
         self.assertEqual([r['id'] for r in info['matched_lessons']],[prior['id']])
         self.assertEqual(info['distinct_units'],13)
         self.assertTrue(info['lessons_truncated'])
-        self.assertTrue(info['matched_lessons'][0]['available_at_failure'])
+        self.assertTrue(info['matched_lessons'][0]['available_at_report'])
         self.assertTrue(self.action('100',lesson_id=prior['id']))
 
     def test_station_discovers_only_its_own_pending_requests(self):
@@ -330,7 +330,20 @@ class Cases(CaseFixtures):
         self.assertEqual(self.case('45')['distinct_units'],3)
         proposed = self.action('37',lesson_id=earlier['id'])
         self.assertEqual(proposed['lesson_id'],earlier['id'])
+        self.assertEqual(self.case('37')['actions'][0]['lead'],
+                         {k:earlier[k] for k in ('id','failure_id','unit','check_id','measurement_id')})
         self.assertTrue(self.call('replay')['matched'])
+
+    def test_receipt_order_is_distinct_from_event_time(self):
+        self.prepare('010')
+        reported_later = self.resolve('011')
+        lead = self.case('010')['matched_lessons'][0]
+        self.assertEqual(lead['id'],reported_later['id'])
+        self.assertFalse(lead['available_at_report'])
+        self.send('010','rework',touched=['camera'])
+        self.deny('stale_basis','propose_unit_action',project_id=self.pid,unit='010',
+                  failure_id=self.read('010')['faults']['detect'],expected_head=self.heads['010'],
+                  check_id='detect',hypothesis='Wrong profile',action='Compare',lesson_id=lead['id'])
 
     def test_prerequisite_exception_and_invalid_approval(self):
         self.resolve('12')

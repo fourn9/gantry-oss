@@ -47,8 +47,29 @@ test('findings are leads, rendered as text, and requests need a current policy a
   assert.ok(!issue.includes('<x>'));assert.match(issue,/No rollout/);
   const stale=changeReport({proposal:{title:'Fix'},before:{},after:{},evidence_current:false,review_reasons:['regression_unavailable']});
   assert.match(stale,/Review required/);assert.match(stale,/regression_unavailable/);
-  const later=caseView(project,{...detail,matched_lessons:[{unit:'055',available_at_failure:false}]},actor,policy);
-  assert.match(later,/Confirmed after this failure/);
+  const later=caseView(project,{...detail,matched_lessons:[{unit:'055',available_at_report:false}]},actor,policy);
+  assert.match(later,/Confirmed after this report/);
+});
+test('a person may cite a compatible finding on the original head and follow the evidence',async()=>{
+  const {productionActions}=await import('../gantry/web/studio_production.js');
+  const lead={id:'prior',unit:'012',failure_id:'fault',check_id:'detect',cause:'Prior <profile>'};
+  const d={...detail,matched_lessons:[lead],actions:[{id:'p',author:'eng',hypothesis:'Check',action:'Compare',lead}]};
+  const html=caseView(project,d,actor,policy);
+  assert.match(html,/Based on unit 012/);
+  assert.match(html,/#production\/cell\/012\?check=detect&amp;failure=fault/);
+  let body;
+  const actions=productionActions({api:async command=>{assert.equal(command,'get_unit_investigation');return d;},
+      modal:(_,view)=>{body=view;}});
+  const dataset={project:'cell',unit:'037',head:'obs',failure:'obs',check:'detect'};
+  await actions['plant-plan']('',{dataset});
+  assert.match(body,/name="lesson_id"/);
+  assert.match(body,/value="prior"/);
+  assert.ok(!body.includes('<profile>'));
+  assert.match(body,/value="">No prior finding/);
+  await assert.rejects(actions['plant-plan']('',{dataset:{...dataset,head:'old'}}),/changed/);
+  d.current={...data,head:'reworked'};
+  await actions['plant-plan']('',{dataset:{...dataset,head:'reworked'}});
+  assert.doesNotMatch(body,/name="lesson_id"/);
 });
 test('a stale unit view is held when a newer head arrives during loading',async()=>{
   const api=async(name,args)=>({get_production_policy:policy,get_production_unit:data,production_timeline:{items:[failure]},
