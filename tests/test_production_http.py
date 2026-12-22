@@ -67,6 +67,51 @@ class HTTP(fixture.Line):
             bad.call('identity')
         self.assertEqual(caught.exception.code,'unauthorized')
 
+    def test_hundred_serials_retain_first_finding_and_do_not_count_retries(self):
+        from examples.production_loop import TARGET, CHECKS, ExampleLine
+        station = PlatformClient(self.url,self.access('station','service-station'))
+        engineer = EngineeringClient(self.url,self.access('eng','agent-engineering'))
+        app = PlatformClient(self.url,self.access('app','service-platform',[self.pid]))
+        self.owner.configure_production(dict(project_id=self.pid,integration_id=self.integration['id'],
+            expected_version=0,target=TARGET,checks=CHECKS,stations=[dict(id='cell',member_id='station',
+            stages=['assembly','precheck','provisioning','rework','final'],fields={'camera':'sku'})]),key='policy')
+        submit = station.report
+
+        def retry(report):
+            receipt = submit(report)
+            if any(r['status']=='fail' for r in report['results']):
+                self.assertEqual(submit(report),receipt)
+                duplicate = submit(report,key='retry-'+report['unit'])
+                self.assertTrue(duplicate['duplicate'])
+                self.assertEqual(duplicate['observation_id'],receipt['observation_id'])
+            return receipt
+
+        line = ExampleLine(self.pid,station)
+        with patch.object(station,'report',side_effect=retry):
+            for i in range(1,101):
+                unit = f'{i:03}'
+                line.inspect(unit,bad=i in (12,37,100))
+                if i==12:
+                    case = engineer.investigate(self.pid,unit,'detect')
+                    line.repair(unit,engineer,self.owner,case)
+        current = engineer.investigate(self.pid,'100','detect')
+        self.assertEqual(current['matched_lessons'][0]['unit'],'012')
+        self.assertEqual(current['comparison']['unit'],'099')
+        self.assertEqual(current['distinct_units'],3)
+        self.assertTrue(current['recurring'])
+        active, cursor = [], 0
+        while True:
+            page = app.call('find_production_units',dict(project_id=self.pid,match={'configuration':'1.4'},
+                                                        limit=7,after=cursor))
+            active.extend(r['unit'] for r in page['items'])
+            if not page['has_more']:
+                break
+            self.assertGreater(page['cursor'],cursor)
+            cursor = page['cursor']
+        self.assertEqual(active,['037','100'])
+        self.assertTrue(self.call('replay')['matched'])
+        self.assertEqual(engineer.investigate(self.pid,'100','detect'),current)
+
     def test_station_receipts_mcp_and_resumable_delivery(self):
         token = self.access('service','service-platform',[self.pid])
         app = PlatformClient(self.url, token)
