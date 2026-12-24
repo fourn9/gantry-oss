@@ -1,4 +1,5 @@
 """Cross-role memory regressions with real ledgers and synthetic reports."""
+import hashlib
 import unittest
 
 import test_bot_learning as fixtures
@@ -144,7 +145,12 @@ class CrewMemoryIntegrityTests(unittest.TestCase):
             ref = c.claimed(worker, self.task(state_id=saved['state']['id']))
             for mid in ids:
                 with self.subTest(memory=mid):
-                    self.assertNotIn('apply', self.recalled(ref, mid)['allowed_uses'])
+                    item = self.recalled(ref, mid)
+                    # Ensure capture itself happened. The legacy fallback also
+                    # denies reuse but cannot reconstruct the original receipt.
+                    self.assertEqual(item['input_hashes'].get('mechanical.txt'), hashlib.sha256(b'1').hexdigest())
+                    self.assertIn('input_changed', item['applicability_flags'])
+                    self.assertNotIn('apply', item['allowed_uses'])
 
     def test_planned_output_remains_unresolved_without_fabricated_hash(self):
         future = {'path': 'evidence/later.json', 'status': 'planned', 'reason': 'After integration'}
