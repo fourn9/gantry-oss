@@ -208,7 +208,17 @@ cannot certify a physical outcome.
 A failed model call, invalid structured reflection or unknown provider outcome
 leaves the reflection pending in Core and held in the private journal. It does
 not block unrelated work or retry the same model call on every poll. Inspect the
-journal, stop/reconcile previous processes, then use:
+journal and reconcile previous processes before a manual retry.
+
+With owner-approved `recovery_policy`, a monthly worker can also recover one
+pending reflection per poll after checking for development work. This is limited
+to a confirmed temporary HTTP 429 with a stopped process, an unchanged input and
+runtime, no answer, current access, and both cooldowns satisfied. The configured
+attempt bound applies separately per reflection and survives worker restarts.
+An unknown outcome, subscription exhaustion and invalid answers still require
+attention. A reflection retry never repeats the original assignment or tool.
+
+Manual reconciliation uses the following command.
 
 ```sh
 gantry-crew bot-worker --config CONFIG --journal JOURNAL \

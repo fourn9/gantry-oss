@@ -20,6 +20,14 @@ def ensure_stopped(state):
     raise Fault('outcome_unknown', 'Previous provider process may still be running')
 
 
+def temporary_rate_limit(error):
+    if not isinstance(error, dict) or str(error.get('message', '')).startswith("You've hit your usage limit."):
+        return False
+    return (error.get('status') == 429 or error.get('code') == 429 or
+            bool(re.search(r'\b(?:HTTP\s+|status(?:\s+code)?\s*[:=]?\s*)429\b|\b429\s+Too Many Requests\b',
+                           str(error.get('message', '')), re.IGNORECASE)))
+
+
 def rate_limit_state(root, state):
     """Recognize terminal provider events, never text from an agent response."""
     root = Path(root)
@@ -54,9 +62,7 @@ def rate_limit_state(root, state):
         state.pop('retry_at', None)
         persist(root/'inference.json', state)
         return state
-    if not (error.get('status') == 429 or error.get('code') == 429 or
-            re.search(r'\b(?:HTTP\s+|status(?:\s+code)?\s*[:=]?\s*)429\b|\b429\s+Too Many Requests\b',
-                      str(error.get('message', '')), re.IGNORECASE)): return None
+    if not temporary_rate_limit(error): return None
     failures = state.get('failures', 0) + 1
     now = time.time()
     state = {**state, 'phase': 'failed', 'code': 'provider_rate_limited',

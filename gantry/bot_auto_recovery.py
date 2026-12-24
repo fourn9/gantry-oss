@@ -35,6 +35,84 @@ def _read(path, root):
     return value
 
 
+def _unanswered(inference, root):
+    for path in inference.iterdir():
+        _safe_path(path, root)
+    answer = inference/'answer.json'
+    events = inference/'events.jsonl'
+    require(not answer.exists() or answer.stat().st_size == 0, 'outcome_unknown', 'Response evidence needs inspection')
+    require(events.is_file() and events.stat().st_size <= 1024*1024,
+            'outcome_unknown', 'Complete bounded provider events required')
+    last = None
+    for line in events.read_text().splitlines():
+        event = json.loads(line)
+        require(isinstance(event, dict) and event.get('type') != 'turn.completed'
+                and not (isinstance(event.get('item'), dict) and event['item'].get('type') == 'agent_message'),
+                'outcome_unknown', 'Response evidence needs inspection')
+        if event.get('type') == 'turn.failed':
+            last = event
+    return last
+
+
+def retry_reflection(worker, results):
+    """After pending development work, retry at most one confirmed 429. Never replay the task."""
+    if worker.config.get('backend') != 'codex_subscription' or worker.lost.is_set():
+        return
+    for index, row in enumerate(results):
+        if row.get('status') != 'held' or row.get('reason') != 'provider_rate_limited' or not row.get('reflection_id'):
+            continue
+        try:
+            result = _retry_reflection(worker, row['reflection_id'])
+        except (Fault, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            # A failure of this optional continuation does not suspend the next assignment.
+            row['recovery_hold'] = exc.code if isinstance(exc, Fault) else 'recovery_journal_invalid'
+            continue
+        if result is not None:
+            results[index] = result
+            break
+
+
+def _retry_reflection(worker, ident):
+    from .monthly_recovery import ensure_stopped, temporary_rate_limit
+    from .bot_worker import environment_manifest
+    root = worker.root
+    directory = root/'learning'/ident
+    require(directory.parent == root/'learning' and ident.startswith('breflect_'),
+            'scope_denied', 'Invalid reflection identity')
+    model = directory/'inference'/'model'
+    marker = directory/'auto-recovery.json'
+    for path in (marker, marker.with_suffix('.tmp'), model, directory/'recoveries',
+                 directory/'inference'/'receipt.json', directory/'held.json'):
+        _safe_path(path, root)
+    state = _read(model/'inference.json', root)
+    require(state.get('phase') == 'failed' and state.get('code') == 'provider_rate_limited'
+            and type(state.get('pid')) is int and state['pid'] > 0
+            and all(type(state.get(k)) in (int,float) and math.isfinite(state[k]) for k in ('retry_at','failed_at')),
+            'outcome_unknown', 'Only confirmed stopped, unanswered 429s can resume')
+    budget = _read(marker, root) if marker.exists() else {'attempts':0}
+    require(type(budget.get('attempts')) is int and 0 <= budget['attempts'] < worker.recovery_policy['max_attempts'],
+            'recovery_limit', 'Reflection recovery allowance exhausted')
+    now = time.time()
+    if now < max(state['retry_at'], state['failed_at'] + worker.recovery_policy['cooldown_seconds'],
+                 budget.get('last_attempt_at', 0) + worker.recovery_policy['cooldown_seconds']):
+        return None
+    ensure_stopped(state)
+    terminal = _unanswered(model, root)
+    saved = _read(directory/'reflection.json', root)
+    require(terminal and temporary_rate_limit(terminal.get('error')) and 'receipt' not in saved
+            and not (directory/'inference'/'receipt.json').exists()
+            and saved['input'] == state['context'] and saved['input']['packet']['id'] == ident,
+            'outcome_unknown', 'Uncertain or answered reflection')
+    current = worker.client.call('get_bot_reflection', {'reflection_id':ident})
+    require(current['bot_id'] == worker.bot_id and current['status'] == 'pending'
+            and current['version'] == saved['input']['packet']['version']
+            and current['environment_hash'] == worker.runtime['environment_hash'] == digest(environment_manifest(worker.config)),
+            'stale_basis', 'Changed reflection or runtime')
+    worker.client.call('heartbeat_bot_runtime', {'bot_id':worker.bot_id,'fence':worker.runtime['fence']})
+    persist(marker, {'attempts':budget['attempts']+1, 'last_attempt_at':now})
+    return worker.recover_reflection(ident,'Owner policy: stopped temporary 429 with no response',retry_inference=True)
+
+
 def recover_held(worker, job):
     """Return held metadata or use the existing recovery transaction once.
 
@@ -92,16 +170,7 @@ def recover_held(worker, job):
         if retry:
             require(worker.config.get('backend') == 'codex_subscription', 'outcome_unknown',
                     'Only the monthly adapter can attest a stopped inference retry')
-            for path in inference.iterdir(): _safe_path(path, root)
-            answer = inference/'answer.json'; events = inference/'events.jsonl'
-            require(not answer.exists() or answer.stat().st_size == 0, 'outcome_unknown', 'Response evidence needs inspection')
-            require(events.is_file() and events.stat().st_size <= 1024*1024,
-                    'outcome_unknown', 'Complete bounded provider events required')
-            for line in events.read_text().splitlines():
-                event = json.loads(line)
-                require(isinstance(event, dict) and event.get('type') != 'turn.completed'
-                        and not (isinstance(event.get('item'), dict) and event['item'].get('type') == 'agent_message'),
-                        'outcome_unknown', 'Response evidence needs inspection')
+            _unanswered(inference, root)
             failure = rate_limit_state(inference, saved)
             if failure and failure['code'] == 'provider_usage_limited':
                 return held('provider_usage_limited')

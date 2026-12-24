@@ -187,6 +187,9 @@ class BotWorker:
                     results.extend(drain_reflections(self.client, self.bot_id, self.infer, self.root/'learning'))
             after = page['next_cursor']
             if not after: break
+        if self.recovery_policy and self.config.get('experience_learning') and not self.restart.is_set():
+            from .bot_auto_recovery import retry_reflection
+            retry_reflection(self, results)
         persist(self.root/'last-tick.json', {'bot_id': self.bot_id, 'results': results})
         return results
 

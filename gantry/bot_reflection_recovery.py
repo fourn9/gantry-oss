@@ -6,7 +6,8 @@ from pathlib import Path
 from .model import Fault, require, uid
 from .runner import persist
 
-HELD_CODES = {'provider_failed', 'provider_rate_limited', 'provider_timeout', 'outcome_unknown', 'context_limit', 'invalid_input'}
+HELD_CODES = {'provider_failed', 'provider_rate_limited', 'provider_usage_limited',
+              'provider_timeout', 'outcome_unknown', 'context_limit', 'invalid_input'}
 
 
 def attempt_reflection(client, item, infer, root):
