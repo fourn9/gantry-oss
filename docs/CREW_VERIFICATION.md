@@ -155,3 +155,10 @@ A selected design on an implementation or integration assignment must be
 integrated before completion. Planning and reporting assignments can return
 a recommendation without integrating it. Failed submissions return to the
 worker for correction while the task is active.
+
+If a delegated verifier is replaced after a partial checkpoint, the replacement
+starts on the manager's exact input to that check and runs the tool again.
+The previous report remains in the ledger as incomplete. The worker sees
+`handoff.transfer` with the previous state, restart state, notes and a reference
+to the full record. Ordinary design handoffs continue on the saved draft.
+Changing the assigned plan in a prerequisite blocks checked work before claim.

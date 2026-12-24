@@ -18,7 +18,7 @@ def handoff_index(source):
         children.append({k:child.get(k) for k in ('id','status','output_state')} | {
             'report_sha256':digest(reports[-1]) if reports else None,
             'reports_pointer':f'/children/{index}/reports'})
-    return {'baseline_state_id':source['task']['state_id'],
+    result = {'baseline_state_id':source['task']['state_id'],
         'current_state_id':source['development']['state']['id'],
         'changes':page(assessment.get('changes', []), '/design_assessment/changes'),
         'open_checks':page(assessment.get('open_checks', []), '/design_assessment/open_checks'),
@@ -28,3 +28,15 @@ def handoff_index(source):
         'formal_adoption':False,
         'meaning':'Navigation only, not new evidence or permission. Read referenced reports before relying on omitted details. '
                   'Completed child work does not mean verified or adopted. Recheck current versions at execution.'}
+    if source.get('handoff') and source['task'].get('handoff_from'):
+        transfer = source['handoff']
+        notes = page(transfer.get('unfinished', []), '/handoff/unfinished')
+        summary = transfer.get('summary', '')
+        result['transfer'] = {k:transfer[k] for k in ('id','from_bot_id','state_id','restart_state_id') if k in transfer}
+        result['transfer'].update(summary=summary[:800], summary_truncated=len(summary)>800,
+            unfinished=notes['items'], omitted_unfinished=notes['omitted'],
+            full_notes={'pointer':'/handoff','source':'full_context','sha256':digest(transfer)})
+        if transfer.get('restart_state_id'):
+            result['transfer']['instruction'] = ('The former checkpoint is historical. Verify the pinned '
+                'restart_state_id with your own tool run before reporting a result.')
+    return result

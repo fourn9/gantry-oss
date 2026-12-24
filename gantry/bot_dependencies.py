@@ -96,7 +96,11 @@ def inputs(core, s, task):
     from .bot_development import _fixed_context
     if _fixed_context(state['context']) != _fixed_context(original['context']):
         return 'premises_changed', sources
-    if not set(task['dependencies']).issubset(core._manifest(s, state['snapshot'])):
+    manifest = core._manifest(s, state['snapshot'])
+    pin = task.get('submission_plan')
+    if pin and manifest.get(pin['path'], {}).get('hash') != pin['sha256']:
+        return 'acceptance_changed', sources
+    if not set(task['dependencies']).issubset(manifest):
         return 'missing_dependency', sources
     return None, sources
 

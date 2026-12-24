@@ -181,7 +181,7 @@ class BotDevelopmentMixin:
         b = self._bd_binding(s, d['id'], a['bot_id']); bot, org = self._persistent_identity(s, a['bot_id'])
         require(b['enabled'] and bot['enabled'] and org['id'] == p['organization_id'], 'mode_disabled', 'Assignee disabled')
         if handoff is not None:
-            self._handoff_accept_authority(s,actor,handoff)
+            self._handoff_accept_authority(s,actor,handoff,con)
         elif studio is not None:
             self._studio_task_authority(s, actor, studio['change'], studio['mode'])
             require(studio['change']['session_id'] == d['id'], 'scope_denied', 'Studio request belongs to another project')

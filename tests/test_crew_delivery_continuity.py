@@ -1,0 +1,144 @@
+"""A selected output survives an interrupted verifier and a concurrent alternative."""
+import hashlib
+from pathlib import Path
+import unittest
+
+from gantry.bot_worker import environment_manifest
+from gantry.crew_handoff import handoff_index
+from gantry.model import Fault
+import test_crew_tool_evidence as fixtures
+
+PLAN = {'plan_path':'physical-plan.json', 'check_ids':['load'], 'independent':True}
+
+
+class TransferPreviewTests(unittest.TestCase):
+    def test_detailed_shift_notes_are_bounded_and_discoverable(self):
+        full = {'id':'transfer','from_bot_id':'former','state_id':'checkpoint',
+                'summary':'Notes'*2000, 'unfinished':['First', 'B'*5000]}
+        item = handoff_index({'handoff':full, 'task':{'state_id':'v','handoff_from':'transfer'},
+                              'development':{'state':{'id':'v'}}})['transfer']
+        self.assertLess(len(str(item)), 3000)
+        self.assertEqual(item['unfinished'], ['First'])
+        self.assertEqual(item['omitted_unfinished'], 1)
+        self.assertEqual(item['full_notes']['pointer'], '/handoff')
+        self.assertTrue(item['summary_truncated'])
+        self.assertEqual(len(full['summary']), 10000)
+
+
+class DeliveryContinuityTests(unittest.TestCase):
+    def setUp(self):
+        c = self.c = fixtures.CrewToolEvidenceTests()
+        c.setUp()
+        self.addCleanup(c.tearDown)
+        for role in ('lead','control'):
+            c.owner.call('bind_development_bot', {'session_id':c.sid, 'bot_id':role,
+                'principal_id':role, 'version':1, 'write_scope':c.tool_scope,
+                'can_assign':role=='lead', 'can_integrate':role=='lead', 'enabled':True})
+
+    def get(self, task):
+        return self.c.owner.call('get_bot_task', {'task_id':task})
+
+    def claim(self, role, task, runtime):
+        result = self.c.clients[role].call('claim_bot_task', {'task_id':task,
+            'version':self.get(task)['task']['version'], 'runtime_fence':runtime.runtime['fence']})
+        return {'task_id':task, 'fence':result['task']['fence']}
+
+    def finish(self, ref, **updates):
+        payload = self.c.answer(**updates)
+        payload.pop('edits')
+        return self.c.clients['lead'].call('finish_bot_task', {**ref,'report':payload})['task']
+
+    def test_changed_verification_plan_in_prerequisite_is_blocked_before_claim(self):
+        c = self.c
+        session = c.owner.call('development_state', {'session_id': c.sid})['session']
+        c.owner.call('configure_development', {**c.policy, 'session_id':c.sid,'version':session['version'],
+            'reason':'Revise this acceptance', 'write_scope':c.tool_scope+['physical-plan.json','control.txt']})
+        c.owner.call('bind_development_bot', {'session_id':c.sid,'bot_id':'lead','principal_id':'lead',
+            'version':2,'write_scope':c.tool_scope+['physical-plan.json'],
+            'can_assign':True,'can_integrate':True,'enabled':True})
+        source = c.task('lead', kind='develop',write_scope=['physical-plan.json'])
+        check = c.task('control', kind='verify', write_scope=['stress.json'],
+            after_tasks=[source['id']], submission_checks={**PLAN, 'independent':False})
+        with c.worker('lead', lambda *_:None) as w:
+            ref = self.claim('lead',source['id'],w)
+            c.plan['checks'][0]['criteria'][0]['max']+=1
+            c.clients['lead'].call('checkpoint_bot_task',{**ref,'snapshot':c.artifact({'mechanical.txt':'1','control.txt':'1'}),
+                'summary':'New limit', 'rationale':'Separate acceptance', 'unfinished':[],
+                'capture':{'scope':'fixture','missing':[]}})
+            self.finish(ref)
+        later = self.get(check['id'])['task']
+        self.assertEqual((later['status'],later['attempt']), ('blocked',0))
+        self.assertEqual(later['dependency_failure']['reason'],'acceptance_changed')
+        self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_replacement_verifier_restarts_on_selected_input_never_copies_a_partial_report(self):
+        c = self.c
+        c.configure_tool()
+        tool = c.configs['designer']['local_tools']['stress']['argv']
+        tool[2] = tool[2].replace('counter.write_text(str(runs))', 'pass')
+        rt = c.owner.call('get_persistent_bot',{'bot_id':'designer'})['runtime']
+        c.owner.call('configure_bot_runtime',{'bot_id':'designer','version':rt['version'],
+            'principal_id':'designer','enabled':True,'environment':environment_manifest(c.configs['designer'])})
+        parent = c.task('lead',kind='integrate',write_scope=c.tool_scope,submission_checks=PLAN)['id']
+        manager = c.clients['lead']
+        with c.worker('lead',lambda *_:None) as w:
+            self.finish(self.claim('lead',parent,w), status='waiting', assignments=[
+                c.assignment(role,kind='develop',candidate_id=label,write_scope=['mechanical.txt'])
+                for role,label in [('mechanical','first'),('control','second')]])
+            def edit(ctx,*_):
+                return {'output':c.answer(edits=[{'path':'mechanical.txt','content':ctx['task']['candidate_id']}])}
+            for role in ['mechanical','control']:
+                with c.worker(role,edit) as participant:
+                    self.assertEqual(participant.tick()[0]['task']['status'],'completed')
+            a, b = self.get(parent)['candidate_changes']
+            ref = self.claim('lead',parent,w)
+            decision = manager.call('record_bot_decision',{**ref,'verdict':'select','targets':[a['task_id']],
+                'rationale':'Choose first proposal','alternatives':['second'],'conditions':['Run load check'],
+                'evidence':[a['change']['head']]})
+            first = a['change']
+            state = manager.call('integrate_bot_task',{**ref,'state_id':c.base['id'],
+                'changes':[{'id':first['id'],'version':first['version']}],'summary':'Selected'})['state']
+            check = self.finish(ref,status='waiting',assignments=[c.assignment('control',kind='verify',
+                state_id=state['id'],write_scope=['stress.json'],dependencies=['mechanical.txt'])])['children'][-1]
+            with c.worker('control', lambda *_:None) as original:
+                old = self.claim('control',check,original)
+                # An incomplete old report exists. The other design advances independently.
+                cp = c.clients['control'].call('checkpoint_bot_task',{**old,
+                    'snapshot':c.artifact({'mechanical.txt':'first','control.txt':'1','stress.json':'incomplete'}),
+                    'summary':'Interrupted', 'rationale':'No result', 'unfinished':['Run check'],
+                    'capture':{'scope':'draft','missing':[]}})
+                other = c.owner.call('checkpoint_change',{'change_id':b['change']['id'],'version':b['change']['version'],
+                    'snapshot':c.artifact({'mechanical.txt':'later','control.txt':'1'}),'work_status':'working',
+                    'summary':'Other branch','rationale':'Alternative','unfinished':[],'capture':{'scope':'test','missing':[]}})
+                c.owner.call('share_change',{'change_id':other['change']['id'],'version':other['change']['version']})
+                h = c.owner.call('request_bot_handoff',{'task_id':check,'version':self.get(check)['task']['version'],
+                    'to_bot_id':'designer','reason':'Shift change'})
+            ack = c.owner.call('acknowledge_bot_handoff',{'handoff_id':h['id'],'version':h['version'],
+                'confirm_stopped':'Worker exited','summary':'Interrupted check','unfinished':['Run check']})
+            seen = []
+            def inspect(ctx,*_):
+                seen.append(ctx)
+                if ctx['round']==0:
+                    self.assertEqual(Path(ctx['workspace'],'mechanical.txt').read_text(),'first')
+                    self.assertFalse(Path(ctx['workspace'],'stress.json').exists())
+                    return c.action('tool',{'name':'stress'})
+                return c.action('finish',c.answer())
+            with c.worker('designer',inspect) as recipient:
+                successor = c.clients['designer'].call('accept_bot_handoff',{'handoff_id':h['id'],
+                    'version':ack['version'],'runtime_fence':recipient.runtime['fence']})['successor_task_id']
+                self.assertEqual(self.get(successor)['task']['state_id'],state['id'])
+                self.assertEqual(recipient.tick()[0]['task']['status'],'completed')
+            self.assertEqual(seen[0]['handoff']['transfer']['unfinished'],['Run check'])
+            self.assertEqual(seen[0]['handoff']['transfer']['state_id'], cp['state']['id'])
+            self.assertEqual(seen[0]['handoff']['transfer']['restart_state_id'],state['id'])
+            resumed = self.claim('lead',parent,w)
+            with self.assertRaises(Fault):
+                self.finish(resumed, verification_task_id=check)
+            result = self.finish(resumed, verification_task_id=successor)
+        self.assertEqual(result['integration']['decision_id'], decision['id'])
+        receipt = result['verified_submission']
+        self.assertEqual(receipt['verification_task_ids'], [successor])
+        self.assertEqual(receipt['hashes']['mechanical.txt'],hashlib.sha256(b'first').hexdigest())
+        self.assertEqual(self.get(check)['task']['output_state'],cp['state']['id'])
+        self.assertFalse(receipt['formal_adoption'])
+        self.assertTrue(c.owner.call('replay')['matched'])
