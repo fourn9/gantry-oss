@@ -27,6 +27,30 @@ class BotAutoRecoveryTests(unittest.TestCase):
         state.update(changes); persist(root/'inference.json', state)
         (root/'events.jsonl').write_text('{"type":"turn.started"}\n')
 
+    def test_recovered_delivery_can_reflect_without_an_extra_host_tick(self):
+        self.enable(experience_learning=True, learning_mode='selective')
+        task = self.c.task('designer')
+        calls = []
+        def infer(ctx, schema, directory):
+            calls.append(ctx.get('operation', 'action'))
+            if ctx.get('operation') == 'reflect_on_experience':
+                return {'output':{'lessons':[], 'feedback':[], 'unknowns':['Fixture only']}}
+            if not (Path(directory)/'inference.json').exists():
+                self.timeout(directory,ctx,schema)
+                raise Fault('provider_timeout','Confirmed stop before answer')
+            return self.c.action('finish', self.c.answer())
+        with self.c.worker('designer',infer) as worker:
+            self.assertEqual(worker.tick()[0]['reason'],'provider_timeout')
+            worker.tick()  # record the interrupted task
+        with patch('time.time',return_value=10**10), self.c.worker('designer',infer) as replacement:
+            result = replacement.tick()
+        self.assertEqual(result[0]['task']['status'],'completed')
+        self.assertEqual(calls,['action','action','reflect_on_experience'])
+        pending = self.c.clients['designer'].call('list_bot_reflections', {'bot_id':'designer'})
+        self.assertEqual(pending['items'],[])
+        self.assertEqual(len(self.c.owner.call('get_bot_task',{'task_id':task['id']})['task']['reports']),1)
+        self.assertTrue(self.c.owner.call('replay')['matched'])
+
     def test_restart_resumes_stopped_timeout_without_repeating_completed_action(self):
         self.enable(); task = self.c.task('designer'); calls = []
         def infer(ctx, schema, directory):

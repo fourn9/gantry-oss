@@ -172,11 +172,13 @@ def reflect(client, item, infer, root):
     return saved['result']
 
 
-def drain_reflections(client, bot_id, infer, root):
+def drain_reflections(client, bot_id, infer, root, *, task_ids=None):
     results = []; cursor = None
     while True:
         page = client.call('list_bot_reflections', {'bot_id': bot_id, **({'after': cursor} if cursor else {})})
         from .bot_reflection_recovery import attempt_reflection
-        for item in page['items']: results.append(attempt_reflection(client, item, infer, root))
+        for item in page['items']:
+            if task_ids is None or item['task_id'] in task_ids:
+                results.append(attempt_reflection(client, item, infer, root))
         cursor = page['next_cursor']
         if not cursor: return results

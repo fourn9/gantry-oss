@@ -131,6 +131,7 @@ class BotWorker:
         require(self.runtime and not self.lost.is_set(), 'runtime_offline', 'Reconnect the stopped runtime first')
         self.client.call('heartbeat_bot_runtime', {'bot_id': self.bot_id, 'fence': self.runtime['fence']})
         results = []; after = None
+        recovered = set()
         if self.config.get('workflow') == 'bot_development':
             cursor = None
             while True:
@@ -166,7 +167,10 @@ class BotWorker:
                 if job['status'] != 'pending':
                     if self.recovery_policy and workflow == 'bot_development':
                         from .bot_auto_recovery import recover_held
-                        results.append(recover_held(self, job))
+                        result = recover_held(self, job)
+                        results.append(result)
+                        if result.get('task'):
+                            recovered.add(job['id'])
                     else:
                         results.append({'job_id': job['id'], 'status': 'held', 'reason': 'explicit_recovery_required'})
                     continue
@@ -188,6 +192,12 @@ class BotWorker:
             after = page['next_cursor']
             if not after: break
         if self.recovery_policy and self.config.get('experience_learning') and not self.restart.is_set():
+            # A successful recovery can write a report just like fresh work.
+            # Drain its new reflections after assignments, before retrying older
+            # failures. A host stopping after this tick must not miss the report.
+            if recovered and not self.lost.is_set():
+                results.extend(drain_reflections(self.client, self.bot_id, self.infer,
+                                                 self.root/'learning', task_ids=recovered))
             from .bot_auto_recovery import retry_reflection
             retry_reflection(self, results)
         persist(self.root/'last-tick.json', {'bot_id': self.bot_id, 'results': results})
