@@ -63,6 +63,9 @@ def recover_reflection(client, bot_id, reflection_id, infer, root, reason, retry
                 'correction_instruction': 'Correct the rejected structured submission using the saved evidence. '
                     'Feedback may cite only unique memory IDs marked apply or recheck in plan.output.decisions. '
                     'Do not weaken requirements or invent evidence to satisfy validation.'}
+        # This explicit replacement has its own inference journal. A receipt-only
+        # reconciliation or a resumed monthly invocation keeps its original schema.
+        saved['evidence_choices'] = True
         saved.pop('receipt', None); saved.pop('result', None); persist(marker, saved)
     if (directory/'held.json').exists(): (directory/'held.json').rename(archive/'held.json')
     return attempt_reflection(client, item, infer, root)

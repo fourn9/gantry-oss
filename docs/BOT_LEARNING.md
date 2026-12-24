@@ -86,6 +86,20 @@ separately. These associations do not establish causal benefit.
 
 ## Self-assessment and evidence
 
+For new Worker reflections, the model receives the bounded list of visible
+evidence IDs from the saved attempt as choices for each lesson and feedback
+citation. Cite a listed tool action for its output. When the available entries
+are insufficient, record uncertainty or omit the conclusion. An empty evidence
+list allows only an empty set of lessons and feedback. The API still validates
+the actor, task, attempt, sequence and saved objects. A valid ID alone does not
+establish that the claim follows from the evidence.
+
+An in-flight inference keeps its original schema and request signature across
+upgrades. A rejected response stays in its private journal. An explicitly
+authorized replacement can use the original packet's evidence choices without
+repeating the engineering task or editing the failed response. Crew never
+guesses a missing digit or substitutes a similar reference.
+
 Keep these separate:
 
 | Record | What it establishes |
