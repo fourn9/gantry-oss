@@ -53,8 +53,13 @@ def check(s, task, changes):
 
 
 def check_submission(core, s, task):
-    if not task.get('selection_id') or not task.get('output_state'):
-        return  # A manager may return just a recommendation.
+    if not task.get('selection_id'):
+        return
+    if not task.get('output_state'):
+        require(task['kind'] in {'plan', 'report'} and not task.get('submission_checks')
+                and task.get('studio_mode') != 'assign', 'conflict',
+                'The selected change has not been integrated. Integrate it before returning a delivery')
+        return  # A planning or reporting task may return just a recommendation.
     receipt = task.get('integration', {})
     require(receipt.get('decision_id') == task['selection_id'], 'conflict',
             'Return the selected integration. Submit other design edits in a separate task')

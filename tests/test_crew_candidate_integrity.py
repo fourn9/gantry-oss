@@ -10,7 +10,7 @@ class SelectionTests(unittest.TestCase):
         c.setUp()
         self.addCleanup(c.tearDown)
         self.client = c.clients['lead']
-        self.parent = c.task()
+        self.parent = c.task(kind='integrate')
         with c.worker('lead') as lead:
             self.claim(lead, self.parent)
             result = self.finish(status='waiting', assignments=[
@@ -60,6 +60,12 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(receipt['state_id'], result['output_state'])
         self.assertEqual(receipt['changes'][0]['state_id'],self.choices['B']['change']['head'])
         self.assertTrue(self.c.owner.call('replay')['matched'])
+
+    def test_rejected_selection_cannot_be_followed_by_empty_delivery(self):
+        self.c.fault('conflict', lambda: self.integrate('B'))
+        self.c.fault('conflict', lambda: self.finish())
+        self.integrate('A')
+        self.assertEqual(self.finish()['status'], 'completed')
 
     def test_comparison_preserves_task_and_exact_versions(self):
         preview = self.integrate('B',preview=True)
