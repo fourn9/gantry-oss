@@ -83,8 +83,7 @@ class HostWorkers:
         # Fence immediately, even if the provider is still returning. The thread
         # retains its file lock until that invocation exits and cannot submit work.
         try:
-            worker.client.call('stop_bot_runtime', {'bot_id': worker.bot_id, 'fence': worker.runtime['fence']},
-                'setup-worker-stop:'+digest([worker.bot_id, worker.runtime['fence']]))
+            worker.stop_runtime()
         except Fault as exc:
             if exc.code != 'stale_basis': raise
             current = worker.client.call('get_persistent_bot', {'bot_id': worker.bot_id})['runtime']

@@ -93,6 +93,8 @@ class BotWorker:
         os.chmod(self.root, 0o700)
         self.runtime = None; self.stop = threading.Event(); self.lost = threading.Event(); self.lock = None
         self.restart = threading.Event()
+        self._stop_lock = threading.Lock()
+        self._stopped_fence = None
         # The override exists for deterministic acceptance tests, not exposed in CLI.
         self.infer = infer_fn
         if self.infer is None:
@@ -221,11 +223,20 @@ class BotWorker:
         return process_job(self.client, job_id, self.root/'jobs', self.infer,
             self.config.get('cad_python'), self.config.get('verification'), self.runtime['fence'])
 
+    def stop_runtime(self):
+        """The setup host and the worker thread share one durable shutdown."""
+        with self._stop_lock:
+            fence = self.runtime['fence']
+            if fence != self._stopped_fence:
+                self.client.call('stop_bot_runtime', {'bot_id': self.bot_id, 'fence': fence},
+                                 'setup-worker-stop:' + digest([self.bot_id, fence]))
+                self._stopped_fence = fence
+
     def __exit__(self, *args):
         self.stop.set()
         if self.runtime:
             self.thread.join(timeout=1)
-            try: self.client.call('stop_bot_runtime', {'bot_id': self.bot_id, 'fence': self.runtime['fence']})
+            try: self.stop_runtime()
             except Exception as exc:
                 # Preserve an uncertain shutdown without treating the job as complete.
                 persist(self.root/'shutdown.json', {'status': 'lease_expiry_required',

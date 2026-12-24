@@ -113,8 +113,19 @@ class BotAutoRecoveryTests(unittest.TestCase):
             self.assertEqual(view['task']['status'],'completed')
             self.assertEqual(requested,[0,1,1])
             self.assertEqual(len([a for a in view['actions'] if a['kind']=='read']),1)
+            worker = host.workers['designer']['worker']
+            journal = worker.root
+            calls = []
+            original = worker.client.call
+            def count_stops(name, args=None, key=None):
+                if name == 'stop_bot_runtime':
+                    calls.append(args['fence'])
+                return original(name, args, key)
+            worker.client.call = count_stops
             host.stop_setup('team')
             self.assertFalse(host.workers)
+            self.assertEqual(calls, [worker.runtime['fence']])
+            self.assertFalse((journal/'shutdown.json').exists(), 'Confirmed shutdown should not require lease expiry')
         finally:
             host.stop_all()
 
