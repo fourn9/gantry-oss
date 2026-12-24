@@ -91,9 +91,12 @@ class BotHandoffMixin:
         data={k:copy.deepcopy(old[k]) for k in ('session_id','kind','title','completion','write_scope','dependencies','after_tasks','requirement_refs')}
         data['input_policy'] = old.get('input_policy', 'order_only')
         data.update(bot_id=h['to_bot_id'],state_id=h['state_id'], issue_ids=copy.deepcopy(old.get('issue_ids', [])))
+        if old.get('submission_checks'):
+            data['submission_checks'] = copy.deepcopy(old['submission_checks'])
         if old.get('candidate_id'): data['candidate_id']=old['candidate_id']
         new=self._bd_assign(s,actor,data,fx,n,con,handoff=h)
         successor=s['bot_tasks'][new['id']]
+        require(old.get('submission_plan') == successor.get('submission_plan'), 'stale_basis', 'Acceptance changed during handoff')
         successor['handoff_from']=h['id']
         for k in ('studio_request_id','studio_mode','parent_task_id','reply_request_id','selection_id','integration',
                   'input_sources','assigned_state_id'):

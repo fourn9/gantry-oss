@@ -634,6 +634,32 @@
           "minLength": 1,
           "type": "string"
         },
+        "submission_checks": {
+          "additionalProperties": false,
+          "properties": {
+            "check_ids": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 40,
+              "minItems": 1,
+              "type": "array"
+            },
+            "independent": {
+              "type": "boolean"
+            },
+            "plan_path": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_path",
+            "check_ids"
+          ],
+          "type": "object"
+        },
         "title": {
           "minLength": 1,
           "type": "string"
@@ -5131,6 +5157,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "submission_checks": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "check_ids": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 40,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "independent": {
+                        "type": "boolean"
+                      },
+                      "plan_path": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "plan_path",
+                      "check_ids"
+                    ],
+                    "type": "object"
+                  },
                   "title": {
                     "minLength": 1,
                     "type": "string"
@@ -5360,6 +5412,13 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "verification_task_id": {
+              "minLength": 1,
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -14141,6 +14200,32 @@
         "state_id": {
           "minLength": 1,
           "type": "string"
+        },
+        "submission_checks": {
+          "additionalProperties": false,
+          "properties": {
+            "check_ids": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 40,
+              "minItems": 1,
+              "type": "array"
+            },
+            "independent": {
+              "type": "boolean"
+            },
+            "plan_path": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_path",
+            "check_ids"
+          ],
+          "type": "object"
         },
         "version": {
           "minimum": 1,

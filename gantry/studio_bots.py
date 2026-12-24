@@ -4,11 +4,12 @@ from .contracts import register, S, I, A
 from .model import require, uid, digest
 from .development import in_scope
 from .studio_discussion import ANCHOR
+from .bot_submission import SUBMISSION_CHECKS
 
 register('studio_team', {'project_id': S}, ['project_id'])
 register('studio_request_bot', {'work_id':S, 'project_id':S, 'version':I, 'state_id':S, 'anchor':ANCHOR,
     'mode':{'enum':['ask','assign']}, 'bot_id':S, 'body':{'type':'string','minLength':1,'maxLength':4000},
-    'completion':A, 'write_scope':A},
+    'completion':A, 'write_scope':A, 'submission_checks':SUBMISSION_CHECKS},
     ['version','state_id','anchor','mode','bot_id','body','completion','write_scope'])
 
 
@@ -100,9 +101,12 @@ class StudioBotsMixin:
         request_id=uid('brequest')
         manifest=self._manifest(s,state['snapshot'])
         dependencies=sorted(set(scope['dependencies']+[a['anchor']['path']] if a['anchor'].get('path') else scope['dependencies']))
+        require(not a.get('submission_checks') or a['mode']=='assign', 'invalid_input',
+                'Checked delivery requires an assignment')
         task=self._bd_assign(s,actor,{'session_id':d['id'],'bot_id':a['bot_id'],'state_id':state['id'],
             'kind':'report' if a['mode']=='ask' else 'develop','title':a['body'][:200],
             'completion':a['completion'],'write_scope':a['write_scope'],
+            **({'submission_checks':a['submission_checks']} if a.get('submission_checks') else {}),
             'dependencies':[p for p in dependencies if p in manifest],'after_tasks':[],
             'requirement_refs':scope.get('requirement_refs',[])},fx,n,con,studio={'change':scope,'mode':a['mode']})
         saved=s['bot_tasks'][task['id']]

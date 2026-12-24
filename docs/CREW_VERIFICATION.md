@@ -84,3 +84,31 @@ the selection when a bound is reached; no selected criteria are silently dropped
 Regression verification: `python -m unittest discover -s tests -p
 test_crew_verification.py`. These tests use anonymous fixtures and deterministic
 model choices; they are not evidence of model quality or engineering speedup.
+
+## Checked delivery
+
+Pass `submission_checks` when assigning a task through Studio or the Crew API to
+make the named checks a condition of completion. The following example requests
+a separate reviewer.
+
+```json
+{"plan_path":"physical-plan.json","check_ids":["load"],"independent":true}
+```
+
+The plan must exist on the assigned state. The requesting Bot can continue
+working, pause or report a failed or blocked outcome with intermediate files.
+To complete, it delegates a direct `verify` task on the saved candidate, grants
+write access only to the report paths, then cites `verification_task_id` in its
+report. A different Bot and principal must perform an independent check.
+Without `independent`, the same Bot can run the registered tool on its own
+candidate in this attempt.
+
+Core re-evaluates the saved reports against the frozen criteria, checks task
+scope and current requirements, and requires the corresponding successful tool
+and publication receipts. The submission links the exact verification state,
+delivered state, file hashes and check digests. Copying a report or mentioning
+a passing result is insufficient. The customer controls the host and evaluator.
+Receipts attest to what the host reported, within the declared scope.
+
+Ordinary work can still be shared before verification. Neither completion nor
+a passing check adopts a candidate or authorizes physical operations.

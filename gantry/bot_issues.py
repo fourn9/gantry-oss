@@ -287,12 +287,28 @@ class BotIssuesMixin:
                 'evidence_required', 'Completed linked verification required')
         require(not stale_refs(s, issue['requirement_refs']), 'stale_basis', 'Issue requirements changed; reassessment required')
         _subset_refs(state['context'].get('requirement_refs', []), issue['requirement_refs'])
+        verified = []
+        for ident in verification_ids:
+            other = self._dev_get(s, 'bot_tasks', ident)
+            require(other['session_id'] == task['session_id'] and issue['id'] in other.get('issue_ids', [])
+                    and other['kind'] == 'verify' and other['status'] == 'completed' and other['reports']
+                    and other['reports'][-1]['seq'] > issue['cycle_started_seq'],
+                    'evidence_required', 'Verification must be linked, completed and from this issue cycle')
+            output = s['dev_states'][other['reports'][-1]['state_id']]
+            require(output['id'] == state['id'], 'evidence_required', 'Resolve the exact verification output state')
+            _subset_refs(other.get('requirement_refs', []), issue['requirement_refs'])
+            require(not stale_refs(s, other.get('requirement_refs', [])), 'stale_basis', 'Verification requirements changed')
+            verified.append(ident)
+        return self._verified_checks(s, state, issue['verification_plan'], issue['checks'], verified,
+                                     issue['cycle_started_seq'], con)
+
+    def _verified_checks(self, s, state, plan, declarations, verified, after_seq, con, attempts=None):
+        """Validate report bytes, exact applicability and the Worker tool/publication pair."""
         manifest = self._manifest(s, state['snapshot'])
-        plan = issue['verification_plan']
         require(manifest.get(plan['path'], {}).get('hash') == plan['sha256'], 'stale_basis', 'Acceptance plan changed')
         checks = {c['id']: c for c in assess(state['context'], manifest)['checks']}
         pins = {plan['path']: plan['sha256']}
-        for declaration in issue['checks']:
+        for declaration in declarations:
             check = checks.get(declaration['id'], {})
             require(check.get('effective_status') == 'pass' and check.get('physical_plan') == plan,
                     'evidence_required', 'Required check has no applicable bound pass', check_id=declaration['id'])
@@ -307,22 +323,15 @@ class BotIssuesMixin:
             require(all(check.get(k) == declaration.get(k, []) for k in ('scope', 'components', 'required', 'requirement_refs')),
                     'evidence_required', 'Check definition differs from issue acceptance')
             pins.update(check['inputs']); pins.update(check['evidence'])
-        verified = []
-        for ident in verification_ids:
-            other = self._dev_get(s, 'bot_tasks', ident)
-            require(other['session_id'] == task['session_id'] and issue['id'] in other.get('issue_ids', [])
-                    and other['kind'] == 'verify' and other['status'] == 'completed' and other['reports']
-                    and other['reports'][-1]['seq'] > issue['cycle_started_seq'],
-                    'evidence_required', 'Verification must be linked, completed and from this issue cycle')
-            output = s['dev_states'][other['reports'][-1]['state_id']]
-            require(output['id'] == state['id'], 'evidence_required', 'Resolve the exact verification output state')
-            _subset_refs(other.get('requirement_refs', []), issue['requirement_refs'])
-            require(not stale_refs(s, other.get('requirement_refs', [])), 'stale_basis', 'Verification requirements changed')
-            verified.append(ident)
+        found = con.execute('SELECT id FROM records WHERE collection=? AND subject_id IN ('+
+            ','.join('?' for _ in verified)+') AND created_seq>?', ('bot_actions', *verified, after_seq)).fetchall()
+        if attempts:
+            found = [r for r in found if (s['bot_actions'][r[0]]['task_id'],
+                     s['bot_actions'][r[0]]['attempt']) in attempts]
         # Evidence is authenticated customer-runner reporting, not remote attestation.
         # Re-evaluate saved report bytes against the frozen plan, never a pass label alone.
         from .physical_evidence import evaluate
-        for declaration in issue['checks']:
+        for declaration in declarations:
             check = checks[declaration['id']]; path = declaration['report']; info = manifest.get(path)
             require(info and info['size'] <= 1024**2, 'evidence_required', 'Saved bounded report required')
             try: report = json.loads(b''.join(self.store.verified_parts(info)))
@@ -330,9 +339,6 @@ class BotIssuesMixin:
             result = evaluate(declaration, report, {p: manifest[p]['hash'] for p in check['inputs'] if p in manifest})
             require(result['status'] == 'pass', 'evidence_required', 'Saved measurements do not satisfy frozen acceptance')
             execution = check['physical_result']['execution']
-            found = con.execute('SELECT id FROM records WHERE collection=? AND subject_id IN ('+
-                ','.join('?' for _ in verified)+') AND created_seq>?',
-                ('bot_actions', *verified, issue['cycle_started_seq'])).fetchall()
             require(any(s['bot_actions'][r[0]]['kind'] == 'tool' and
                 s['bot_actions'][r[0]]['input_state'] == execution.get('input_state') and
                 s['bot_actions'][r[0]]['details'].get('result', {}).get('output_artifact') == execution.get('output_artifact')
@@ -352,7 +358,7 @@ class BotIssuesMixin:
         from .design_assessment import map_fingerprint
         return {'verification_task_ids': verified, 'hashes': pins, 'premises': digest(_premises(state['context'])),
             'validation_maps': map_fingerprint(self, s, [state['id']]),
-            'checks': {c['id']: digest(checks[c['id']]) for c in issue['checks']}}
+            'checks': {c['id']: digest(checks[c['id']]) for c in declarations}}
 
 
 def _premises(context):

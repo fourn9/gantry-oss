@@ -7,7 +7,7 @@ import copy
 
 from .contracts import register, S, A, I
 from .development import in_scope
-from . import bot_selection, bot_dependencies
+from . import bot_selection, bot_dependencies, bot_submission
 from .bot_dependencies import TERMINAL
 from .development_contracts import CAPTURE
 from .continuity_contracts import CONTEXT
@@ -23,6 +23,7 @@ TASK = {'bot_id': S, 'state_id': S, 'kind': {'enum': ['plan', 'develop', 'verify
 ASSIGNMENT = {'type': 'object', 'properties': TASK, 'required': list(TASK), 'additionalProperties': False}
 # Optional branch label; the task/state IDs remain authoritative identities.
 TASK['candidate_id'] = S
+TASK['submission_checks'] = bot_submission.SUBMISSION_CHECKS
 TASK['input_policy'] = {'enum':['order_only','use_output']}
 TASK['requirement_refs'] = REFS
 TASK['issue_ids'] = {**A, 'maxItems': 40}
@@ -36,6 +37,7 @@ REPORT = {'summary': S, 'rationale': S, 'unverified': A,
               'required': ['id', 'version'], 'additionalProperties': False}}}
 REPORT_REQUIRED = list(REPORT)
 REPORT['followups'] = FOLLOWUPS
+REPORT['verification_task_id'] = {**S, 'type':['string','null']}
 # Shared with the standalone endpoint; optional for saved reports/older clients.
 LEARNING_USE = {'memory_id': S,
     'action_ids': {'type': 'array', 'minItems': 1, 'maxItems': 40, 'items': {**S, 'maxLength': 4000}},
@@ -225,6 +227,7 @@ class BotDevelopmentMixin:
             children=[], reports=[], created_seq=s['seq'] + 1, created_at=self.clock(), author=actor['id'])
         if parent: self._inherit_continuation(old, task)
         task['requirement_refs'] = selected_refs(s, state['context'], a.get('requirement_refs'))
+        bot_submission.freeze(self, s, state, task)
         self._issue_assignment(s, actor, task, fx)
         self._dev_save(s, fx, 'bot_tasks', task)
         n.append({'type': 'bot_assignment', 'target': d['id'], 'session_id': d['id'], 'task_id': task['id'], 'zones': [d['zone']]})
@@ -253,6 +256,7 @@ class BotDevelopmentMixin:
 
     def _bd_stamp(self, s, actor, task, con):
         self._check_continuation_task(s, actor, task)
+        bot_submission.check_baseline(self, s, task)
         from .bot_experience_checks import validate
         validate(self, s, task, con)
         b, bot, p, d = self._bd_actor(s, actor, task['session_id'], task['bot_id'])
@@ -531,6 +535,7 @@ class BotDevelopmentMixin:
         if report['integrate_changes']:
             self._bd_integrate(s, actor, task, {'state_id': task['state_id'],
                 'changes': report['integrate_changes'], 'summary': report['summary']}, fx, n, con)
+        bot_submission.verify(self, s, actor, task, report, a['fence'], fx, n, con)
         if report['status'] == 'completed':
             bot_selection.check_submission(self, s, task)
         if report['status'] in TERMINAL:
