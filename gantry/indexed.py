@@ -1,6 +1,6 @@
 """Transaction-local lazy record projection. Iteration is explicit full-table work."""
 import copy
-from . import manifest_store as manifests
+from . import bot_memory_index, manifest_store as manifests
 import json
 from collections.abc import MutableMapping
 
@@ -78,6 +78,7 @@ def schema(con):
       CREATE INDEX IF NOT EXISTS bot_task_dispatch ON records(subject_id,session_id,
         COALESCE(json_extract(body,'$.value.status'),json_extract(body,'$.status')),id) WHERE collection='bot_tasks';
     ''')
+    bot_memory_index.schema(con)
 
 
 def put(con, table, key, value, canonical):

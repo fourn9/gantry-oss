@@ -274,7 +274,7 @@ def process_bot_task(client, queued, root, infer_fn, runtime_fence, recovered=No
                 return receipt['final_result']
             journal.update(phase='output_saved', receipt=receipt); persist(marker, journal)
         if journal['phase'] == 'output_saved':
-            client.call('check_bot_task', ref)
+            client.call('check_bot_task', {**ref, 'before_action': True})
             seen = set()
             for edit in journal['receipt']['output']['edits']:
                 path = Path(edit['path'])
@@ -338,6 +338,8 @@ def recover_bot_task(client, task_id, root, runtime_fence, infer_fn, reason, loo
     from .monthly_recovery import ensure_stopped, prepare_retry
     from .bot_learning_refresh import inference_markers
     for receipt_path in [directory/'model'/'inference.json', *inference_markers(directory/'learning'),
+                         *directory.glob('actions/*/learning/inference/model/inference.json'),
+                         *directory.glob('actions/*/learning/replans/*/inference/model/inference.json'),
                          *directory.glob('actions/*/model/inference.json')]:
         if receipt_path.exists():
             receipt = json.loads(receipt_path.read_text())

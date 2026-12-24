@@ -172,7 +172,7 @@ class PersistentBotMixin:
             # Membership alone does not disclose source projects or former principals' memories.
             binding = self._persistent_binding(s, memory['session_id'], memory['role'])
             try:
-                self._dev_session(s, actor, memory['session_id'])
+                self._learning_source(s, actor, {'bot_id': bot['id']}, memory['id'])
                 if table == 'bot_memories':
                     require(binding and binding['bot_id'] == bot['id'] and self._binding_access(s, actor, binding),
                             'unauthorized', 'Source role access was revoked')

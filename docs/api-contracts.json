@@ -1158,6 +1158,9 @@
         "basis": {
           "type": "object"
         },
+        "before_action": {
+          "type": "boolean"
+        },
         "fence": {
           "minLength": 1,
           "type": "string"
@@ -1930,6 +1933,40 @@
                     },
                     "maxItems": 40,
                     "type": "array"
+                  },
+                  "unresolved_paths": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "maxLength": 4000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "maxLength": 4000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "planned",
+                            "not_captured"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "status",
+                        "reason"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 40,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
                   },
                   "when_not_to_use": {
                     "items": {

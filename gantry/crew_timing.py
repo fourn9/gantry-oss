@@ -7,7 +7,7 @@ import uuid
 
 from .runner import persist
 
-PHASES={'context','model','action','record','checkpoint','recovery'}
+PHASES={'context','model','reassess','action','record','checkpoint','recovery'}
 
 
 @contextmanager

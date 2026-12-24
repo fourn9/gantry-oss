@@ -103,10 +103,16 @@ class CrewCoordinationMixin:
                 'stale_basis', 'Authority or inputs changed; create a new assignment')
         task['stamp'] = stamp
         self._dev_save(s, fx, 'bot_tasks', task)
-        return self.cmd_get_bot_task(s, actor, {'task_id': task['id']}, fx, n, con)
+        from .bot_learning_basis import plan_staleness
+        result = self.cmd_get_bot_task(s, actor, {'task_id': task['id']}, fx, n, con)
+        changed = plan_staleness(self, s, actor, task, con)
+        if changed:
+            result['replan_required'] = changed
+        return result
 
     def cmd_ask_bot(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        self._learning_guard(s, actor, task, con)
         require(a['to_bot_id'] != task['bot_id'], 'invalid_input', 'Consult another Bot')
         self._bd_evidence(s, actor, task['session_id'], a['evidence'])
         response = self._bd_assign(s, actor, {'session_id': task['session_id'],
@@ -122,7 +128,7 @@ class CrewCoordinationMixin:
             response['experience_check'] = prepare(self, s, actor, task, response, a['memory_id'], con)
         msg = dict(id=uid('bmessage'), subject_id=task['id'], task_id=task['id'],
             session_id=task['session_id'], from_bot_id=task['bot_id'], to_bot_id=a['to_bot_id'],
-            principal_id=actor['id'], body=a['question'], kind='question', blocking=True,
+            principal_id=actor['id'], attempt=task['attempt'], body=a['question'], kind='question', blocking=True,
             evidence=a['evidence'], status='open', response_task_id=response['id'], created_seq=s['seq'] + 1)
         self._dev_save(s, fx, 'bot_task_messages', msg)
         self._inherit_continuation(task, response)
@@ -163,6 +169,7 @@ class CrewCoordinationMixin:
 
     def cmd_record_bot_decision(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        self._learning_guard(s, actor, task, con)
         b = self._bd_binding(s, task['session_id'], task['bot_id'])
         self._bd_evidence(s, actor, task['session_id'], a['evidence'])
         targets = []
@@ -175,7 +182,7 @@ class CrewCoordinationMixin:
                             'state_id': target.get('output_state', target['state_id'])})
         decision = dict({k: copy.deepcopy(v) for k, v in a.items() if k != 'fence'},
             id=uid('bdecision'), subject_id=task['id'], session_id=task['session_id'], bot_id=task['bot_id'],
-            principal_id=actor['id'], input_state=task.get('output_state', task['state_id']), target_versions=targets,
+            principal_id=actor['id'], attempt=task['attempt'], input_state=task.get('output_state', task['state_id']), target_versions=targets,
             created_seq=s['seq'] + 1, formal_adoption=False)
         from .bot_selection import bind
         bind(self, s, task, decision, fx)
@@ -196,12 +203,8 @@ class CrewCoordinationMixin:
         self._bd_evidence(s, actor, task['session_id'], a['evidence'])
         # Validate reuse against authorized memory retrieval, never against caller-supplied text.
         bot, org = self._persistent_identity(s, task['bot_id'])
-        allowed = set(); cursor = None
-        while a['used_memories']:
-            page = self._persistent_memory_page(s, actor, bot, org, {'limit': 100, **({'after': cursor} if cursor else {})}, con)
-            allowed.update(m['id'] for m in page['items']); cursor = page['next_cursor']
-            if not cursor: break
-        require(set(a['used_memories']) <= allowed, 'unauthorized', 'Experience is not readable by this Bot')
+        for mid in a['used_memories']:
+            self._learning_source(s, actor, task, mid)
         b = self._bd_binding(s, task['session_id'], task['bot_id'])
         memory = self._save_bot_memory(s, fx, {'session_id': task['session_id'],
             'version': s['bot_projects'][task['session_id']]['version']}, actor, dict(

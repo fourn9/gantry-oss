@@ -440,6 +440,15 @@ def run_actions(client, initial, ref, infer, config, root):
             full = client.call('refresh_bot_task', ref)
         if saved is None:
             input_path = step/'input.json'
+            # Reconcile an interrupted inference against its exact old input.
+            # Only an untouched step can start a fresh planning journal.
+            if full.get('replan_required') and not input_path.exists():
+                from .bot_learning_runtime import plan_task
+                with span(step, 'reassess'):
+                    context = action_input(full, workspace, config, state['last_result'], number)
+                    plan_task(client, ref, context, infer, step/'learning',
+                              mode=config.get('learning_mode', 'always'), replan=full['replan_required'])
+                    full = client.call('refresh_bot_task', ref)
             with span(step, 'context'):
                 context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
             persist(input_path, context)
@@ -473,7 +482,7 @@ def run_actions(client, initial, ref, infer, config, root):
             persist(marker, saved)
             state.update(next=number+1, last_result=saved['result']); persist(state_path, state); continue
         if saved['phase'] == 'prepared':
-            try: client.call('check_bot_task', ref)
+            try: client.call('check_bot_task', {**ref, 'before_action': True})
             except Fault as exc:
                 if exc.code != 'stale_basis': raise
                 saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
@@ -496,6 +505,11 @@ def run_actions(client, initial, ref, infer, config, root):
                         result = _execute(client, full, ref, config, action, args, workspace, step, key)
                     saved.update(phase='completed', result=result); persist(marker, saved)
             except (Fault, FileNotFoundError) as exc:
+                if isinstance(exc, Fault) and exc.code == 'stale_basis' and exc.details.get('previous_plan_id'):
+                    saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
+                    persist(marker, saved)
+                    state.update(next=number+1, last_result=saved['result']); persist(state_path, state)
+                    continue
                 if isinstance(exc, Fault) and exc.code not in {'invalid_input', 'scope_denied', 'not_found',
                     'dependency_pending', 'evidence_required', 'conflict', 'invalid_state', 'capture_incomplete',
                     'sandbox_unavailable', 'reauthorization_required'}: raise
@@ -545,6 +559,11 @@ def run_actions(client, initial, ref, infer, config, root):
             except Fault as exc:
                 # Only definite contract rejections are correction requests. Transport
                 # uncertainty and changed authority/basis must not launch a new turn.
+                if exc.code == 'stale_basis' and exc.details.get('previous_plan_id'):
+                    saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
+                    persist(marker, saved)
+                    state.update(next=number+1, last_result=saved['result']); persist(state_path, state)
+                    continue
                 if exc.code not in {'invalid_input', 'invalid_state', 'dependency_pending', 'conflict', 'not_found', 'scope_denied'}:
                     raise
                 client.call('check_bot_task', ref)

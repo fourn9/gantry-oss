@@ -117,7 +117,13 @@ def propagate(core, s, sid, fx, n, con):
     """Close unsatisfiable waits, even for offline workers. No child impersonation."""
     reverse = defaultdict(list)
     inspect = deque()
-    for task in s.get('bot_tasks', {}).values():
+    ids = {row[0] for row in con.execute(
+        "SELECT id FROM records WHERE collection='bot_tasks' AND session_id=? "
+        "AND COALESCE(json_extract(body,'$.value.status'),json_extract(body,'$.status'))='pending'", (sid,))}
+    # This transaction may have created a new dependent or woken a parent.
+    ids.update(e['key'] for e in fx if e['table'] == 'bot_tasks')
+    for ident in sorted(ids):
+        task = s['bot_tasks'][ident]
         if task['session_id'] != sid or task['status'] != 'pending' or not task['after_tasks']:
             continue
         inspect.append(task['id'])

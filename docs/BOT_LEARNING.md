@@ -53,23 +53,36 @@ New indexed records are `bot_learning_plans`, `bot_reflections` and
 existing ledger creates the additional search index; no old event or artifact is
 rewritten. Replay reconstructs them. Existing tokens are not silently enlarged.
 
-Recall uses lexical terms, path overlap and requirement IDs across up to 1,000
-indexed source rows per page, rather than only the most recent 30 memories.
-It returns the highest-ranked 20 by default (maximum 40), the matching signals,
-source coverage and cursor. Reported helpful/harmful/unknown counts break ties in
-relevance; they are not calibrated success probabilities or causal rewards.
-Feedback counts cover at most the latest 100 accessible entries per memory and
-explicitly report truncation. Full source inventories remain in Core; model inputs
-preview at most 20 paths/hashes per memory with counts and a full-packet reference.
-Oversized text contexts still fail with the existing provider context limit.
+Recall ranks scoped procedures, failures and other lessons separately from
+routine reports. It uses lexical matches, path overlap and requirement IDs.
+Each page considers up to 1,000 distinct source IDs across the Bot and its
+organization, plus required reassessments. The default view contains 20 items
+(maximum 40). Open the full packet for complete paths beyond the 20-path preview.
+Large contexts can still exceed the provider limit.
 
-This is not semantic vector search. A partial scan cannot establish that no older
-contradiction exists. Missing environment/requirement/constraint capture, changed inputs or acceptance,
-replacement links, contradictions or partial recall require `recheck`/`reject`,
-not direct `apply`. Even a permitted `apply` is a Bot's applicability judgment,
-not engineering proof. A selected set and its source digest are frozen before
-inference; changed source data/access prevents an in-flight plan from committing.
-A completed plan is historical advice, not a continuously validated permission.
+A disposable lookup tracks shared IDs and explicit correction links on insertion,
+backfill and replay. Corrections are checked under current source permissions
+even outside the retrieval page. Truncation still limits discovery of unlinked
+lessons and natural-language disagreement. Procedures and failures include
+declared dependencies, verified file differences and observed input paths. Missing
+or future files can be recorded separately in `unresolved_paths` with a reason
+and status `planned` or `not_captured`. They never supply bytes or evidence.
+The capture records incomplete coverage beyond 100 paths or 200 actions.
+Uncaptured context, changed conditions, unresolved inputs, withdrawal and
+contradiction require rechecking or rejection. A conflicting new procedure or a
+self-assessment requesting independent review needs a supporting peer check
+on the same basis before direct use. Peer agreement cannot certify a design.
+
+Only changes to the returned evidence invalidate a pending experience plan.
+A late correction to experience in use invalidates a stale action or report.
+The iterative Worker journals a replacement plan and resumes from saved work.
+A single-response bridge must stop and reassess. A revoked source or changed
+authority still blocks execution. No plan grants permission or proves a test.
+
+The last 100 feedback rows contribute visible self-reports. Only links to
+recorded, non-error actions from completed reports break ranking ties. The
+reflection records planned and actual consultation requests and linked uses
+separately. These associations do not establish causal benefit.
 
 ## Self-assessment and evidence
 

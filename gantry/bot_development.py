@@ -62,7 +62,7 @@ register('get_bot_project list_bot_tasks', {'session_id': S, **PAGE}, ['session_
 register('get_bot_task', {'task_id': S}, ['task_id'])
 register('get_bot_requirements', {'task_id': S, **PAGE}, ['task_id'])
 register('claim_bot_task', {'task_id': S, 'version': I, 'runtime_fence': S}, ['task_id', 'version', 'runtime_fence'])
-register('check_bot_task', {'task_id': S, 'fence': S}, ['task_id', 'fence'])
+register('check_bot_task', {'task_id': S, 'fence': S, 'before_action': FLAG}, ['task_id', 'fence'])
 register('checkpoint_bot_task', {'task_id': S, 'fence': S, 'snapshot': S, 'summary': S,
     'rationale': S, 'unfinished': A, 'capture': CAPTURE, 'context': CONTEXT},
     ['task_id', 'fence', 'snapshot', 'summary', 'rationale', 'unfinished', 'capture'])
@@ -371,6 +371,8 @@ class BotDevelopmentMixin:
 
     def cmd_check_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        if a.get('before_action'):
+            self._learning_guard(s, actor, task, con)
         return {'allowed': True, 'task_id': task['id'], 'attempt': task['attempt']}
 
     def cmd_checkpoint_bot_task(self, s, actor, a, fx, n, con):
@@ -422,6 +424,7 @@ class BotDevelopmentMixin:
 
     def cmd_integrate_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        self._learning_guard(s, actor, task, con)
         result = self._bd_integrate(s, actor, task, a, fx, n, con)
         if result['integrated']:
             task['version'] += 1
@@ -492,6 +495,8 @@ class BotDevelopmentMixin:
         task = self._bd_checked(s, actor, a, con); self.allowed(actor, 'record')
         report = copy.deepcopy(a['report'])
         b = self._bd_binding(s, task['session_id'], task['bot_id'])
+        if report['status'] in ('completed', 'waiting') or report['assignments'] or report['integrate_changes']:
+            self._learning_guard(s, actor, task, con)
         validate_followups(self, s, actor, task, report)
         require(task.get('studio_mode') != 'ask' or (not report['assignments'] and not report['integrate_changes']),
                 'scope_denied', 'Ask cannot delegate edits or integrate candidates')
@@ -544,10 +549,12 @@ class BotDevelopmentMixin:
         task.update(status=report['status'], version=task['version'] + 1); task.pop('fence', None)
         self._dev_save(s, fx, 'bot_tasks', task)
         team = {'session_id': task['session_id'], 'version': s['bot_projects'][task['session_id']]['version']}
-        state_id = task.get('output_state', task['state_id']); manifest = self._manifest(s, s['dev_states'][state_id]['snapshot'])
+        from .bot_learning_basis import captured_inputs
+        state_id = task.get('output_state', task['state_id'])
+        capture = captured_inputs(self, s, task, state_id, s['seq']+1, con)
         memory = self._save_bot_memory(s, fx, team, actor, dict(session_id=task['session_id'], role=b['role'],
             state_id=state_id, visibility='role', observation=report['summary'], applicability='Recheck this task, state and acceptance before reuse.',
-            limitations=report['unverified'], evidence=[task['id'], state_id], paths=sorted(manifest)[:100],
+            limitations=report['unverified'], evidence=[task['id'], state_id], **capture,
             assessment='inconclusive', source='bot_development', job_id=task['id']))
         org = s['organizations'][s['persistent_bots'][task['bot_id']]['organization_id']]
         if org.get('share_reflections'):
