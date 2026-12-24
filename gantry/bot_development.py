@@ -231,6 +231,7 @@ class BotDevelopmentMixin:
             children=[], reports=[], created_seq=s['seq'] + 1, created_at=self.clock(), author=actor['id'])
         if parent: self._inherit_continuation(old, task)
         task['requirement_refs'] = selected_refs(s, state['context'], a.get('requirement_refs'))
+        bot_submission.check_assignment(s, b, task)
         bot_submission.freeze(self, s, state, task)
         self._issue_assignment(s, actor, task, fx)
         self._dev_save(s, fx, 'bot_tasks', task)

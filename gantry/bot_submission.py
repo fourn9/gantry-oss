@@ -8,6 +8,26 @@ SUBMISSION_CHECKS = {'type':'object', 'properties':{'plan_path':S,
     'required':['plan_path','check_ids'], 'additionalProperties':False}
 
 
+def check_assignment(s, binding, task):
+    """Reject an impossible chain before creating any work or running a tool."""
+    requested = task.get('submission_checks', {})
+    if not requested.get('independent'):
+        return
+    parent = task.get('parent_task_id')
+    required = s['bot_tasks'][parent].get('submission_checks') if parent else None
+    if (required and task['kind'] == 'verify' and requested['plan_path'] == required['plan_path']
+            and set(requested['check_ids']).intersection(required['check_ids'])):
+        # _assess accepts only the direct verifier's own execution and publication.
+        raise Fault('invalid_input',
+            'Keep independent on the parent. Its direct verify child runs the tool itself. '
+            'Omit submission_checks on that child or require measured checks with independent=false.',
+            {'bot_id':task['bot_id']})
+    require(binding['can_assign'], 'invalid_input',
+            'An independent submission requires a manager with can_assign. '
+            'Assign the delivery to a manager who can delegate verification.',
+            bot_id=task['bot_id'])
+
+
 def freeze(core, s, state, task):
     settings = task.get('submission_checks')
     if settings:

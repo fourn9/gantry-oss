@@ -12,6 +12,17 @@ PLAN = {'plan_path':'physical-plan.json', 'check_ids':['load'], 'independent':Tr
 
 
 class TransferPreviewTests(unittest.TestCase):
+    def test_manager_can_still_delegate_its_own_distinct_scope_of_verification(self):
+        from gantry.bot_submission import check_assignment
+        state = {'bot_tasks':{'parent':{'submission_checks':PLAN}}}
+        for override in ({'plan_path':'other.json'}, {'check_ids':['separate']}, {'kind':'develop'}):
+            task = {'bot_id':'manager','kind':'verify','parent_task_id':'parent','submission_checks':dict(PLAN)}
+            if 'kind' in override:
+                task.update(override)
+            else:
+                task['submission_checks'].update(override)
+            check_assignment(state, {'can_assign':True}, task)
+
     def test_detailed_shift_notes_are_bounded_and_discoverable(self):
         full = {'id':'transfer','from_bot_id':'former','state_id':'checkpoint',
                 'summary':'Notes'*2000, 'unfinished':['First', 'B'*5000]}
@@ -47,6 +58,78 @@ class DeliveryContinuityTests(unittest.TestCase):
         payload = self.c.answer(**updates)
         payload.pop('edits')
         return self.c.clients['lead'].call('finish_bot_task', {**ref,'report':payload})['task']
+
+    def test_cannot_request_independent_delivery_from_a_non_manager(self):
+        c = self.c
+        with self.assertRaises(Fault) as rejected:
+            c.task('control', kind='develop', write_scope=c.tool_scope, submission_checks=PLAN)
+        self.assertEqual(rejected.exception.code, 'invalid_input')
+        self.assertIn('can_assign', str(rejected.exception))
+
+    def test_verifier_assignment_cannot_copy_the_managers_independence_requirement(self):
+        c = self.c
+        parent = c.task('lead',kind='integrate',write_scope=c.tool_scope,submission_checks=PLAN)['id']
+        with c.worker('lead', lambda *_:None) as w:
+            ref = self.claim('lead',parent,w)
+            assignment = c.assignment('control', kind='verify', write_scope=['stress.json'])
+            with self.assertRaises(Fault) as rejected:
+                self.finish(ref,status='waiting',assignments=[{**assignment,'submission_checks':PLAN}])
+            self.assertEqual(rejected.exception.code, 'invalid_input')
+            self.assertIn('independent', str(rejected.exception))
+            current = self.get(parent)['task']
+            self.assertEqual((current['status'],current['children'],current['reports']), ('running',[],[]))
+            self.assertEqual(current['submission_checks'], PLAN)
+            saved = self.finish(ref,status='waiting',assignments=[{**assignment,
+                'submission_checks':{**PLAN,'independent':False}}])
+            child, = saved['children']
+            self.assertFalse(self.get(child)['task']['submission_checks']['independent'])
+            self.assertTrue(saved['submission_checks']['independent'])
+        self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_worker_can_correct_the_verifier_contract_before_dispatch(self):
+        from gantry.bot_worker import environment_manifest
+        c = self.c
+        c.configs['lead']['agent_loop'] = True
+        rt = c.owner.call('get_persistent_bot', {'bot_id':'lead'})['runtime']
+        c.owner.call('configure_bot_runtime', {'bot_id':'lead','principal_id':'lead',
+            'version':rt['version'],'enabled':True,'environment':environment_manifest(c.configs['lead'])})
+        parent = c.task('lead',kind='integrate',write_scope=c.tool_scope,submission_checks=PLAN)
+        seen = []
+        def infer(ctx, *_):
+            seen.append(ctx.get('last_result'))
+            self.assertIn('direct verifier', ctx['action_guide']['finish'])
+            job = c.assignment('control',kind='verify',write_scope=['stress.json'])
+            if len(seen)==1:
+                job['submission_checks'] = PLAN
+            else:
+                self.assertEqual(len(seen),2)
+                self.assertEqual(seen[-1]['error'], 'invalid_input')
+                self.assertIn('independent',seen[-1]['message'])
+            return c.action('finish',c.answer(status='waiting',assignments=[job]))
+        with c.worker('lead',infer) as w:
+            w.tick()
+        self.assertEqual(len(seen),2)
+        result = self.get(parent['id'])['task']
+        self.assertEqual(result['submission_checks'], PLAN)
+        self.assertEqual(result['status'],'waiting')
+        child, = result['children']
+        self.assertNotIn('submission_checks',self.get(child)['task'])
+        self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_a_direct_verifier_must_supply_its_own_receipts_even_if_it_can_delegate(self):
+        c = self.c
+        c.owner.call('bind_development_bot', {'session_id':c.sid, 'bot_id':'mechanical',
+            'principal_id':'mechanical', 'version':2, 'write_scope':c.tool_scope,
+            'can_assign':True, 'can_integrate':False, 'enabled':True})
+        parent = c.task('lead', kind='integrate', write_scope=c.tool_scope, submission_checks=PLAN)
+        with c.worker('lead', lambda *_:None) as w:
+            ref = self.claim('lead',parent['id'],w)
+            with self.assertRaises(Fault) as rejected:
+                self.finish(ref,status='waiting',assignments=[c.assignment('mechanical',kind='verify',
+                    write_scope=['stress.json'], submission_checks=PLAN)])
+            self.assertEqual(rejected.exception.code,'invalid_input')
+            self.assertIn('direct',str(rejected.exception))
+            self.assertEqual(self.get(parent['id'])['task']['children'],[])
 
     def test_changed_verification_plan_in_prerequisite_is_blocked_before_claim(self):
         c = self.c

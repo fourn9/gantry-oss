@@ -100,6 +100,14 @@ working, pause or report a failed or blocked outcome with intermediate files.
 To complete, it delegates a direct `verify` task on the saved candidate, grants
 write access only to the report paths, then cites `verification_task_id` in its
 report. A different Bot and principal must perform an independent check.
+The submitting manager needs `can_assign`. Independence is relative to that
+manager's delivery. Do not copy the manager's independent requirement onto
+the direct verifier for the same checks. It must run the tool itself. Omit
+the child's `submission_checks` or set `independent` to false on its own
+measured checks. The parent's requirement is enforced in either case.
+Invalid assignments return to the manager before creating the child.
+Previously assigned work retains its original requirements. If it cannot be
+fulfilled, preserve its evidence and create a corrected assignment.
 The submitter, selected contributors, their predecessors and contributors
 through nested integrations or explicitly inherited outputs cannot perform the
 independent check. Contributors to other alternatives remain eligible. New Crew
