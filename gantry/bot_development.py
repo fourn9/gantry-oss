@@ -221,6 +221,8 @@ class BotDevelopmentMixin:
             a.setdefault('issue_ids', copy.deepcopy(old.get('issue_ids', [])))
             require(old['session_id'] == d['id'] and old['status'] == 'running', 'invalid_state', 'Parent must be running')
             bot_dependencies.check_wait(s, old, a['after_tasks'])
+            if a['kind'] == 'verify':
+                bot_submission.check_reviewer(s, old, bot['id'], b['principal_id'])
             require(not self._bd_subordinate(s, bot['id'], old['bot_id']) or bot['id'] == old['bot_id'],
                     'invalid_input', 'Child work cannot be assigned to a parent manager')
         task = dict(a, id=uid('btask'), workflow='bot_development', subject_id=bot['id'], principal_id=b['principal_id'],

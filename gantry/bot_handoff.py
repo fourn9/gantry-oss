@@ -38,9 +38,9 @@ class BotHandoffMixin:
         if task.get('parent_task_id'):
             parent=s['bot_tasks'][task['parent_task_id']]
             require(self._bd_subordinate(s,parent['bot_id'],bid),'scope_denied','Target is outside the assigning manager subtree')
-            if task['kind']=='verify' and parent.get('submission_checks',{}).get('independent'):
-                require(bid!=parent['bot_id'] and binding['principal_id']!=parent['principal_id'],
-                        'unauthorized','An independent verifier cannot hand back its own assignment to the submitter')
+            if task['kind']=='verify':
+                from .bot_submission import check_reviewer
+                check_reviewer(s, parent, bid, binding['principal_id'])
         if task.get('experience_check'):
             from .bot_experience_checks import validate
             validate(self, s, {**task,'bot_id':bid,'principal_id':binding['principal_id']}, con)

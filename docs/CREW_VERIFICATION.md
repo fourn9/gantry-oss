@@ -100,6 +100,9 @@ working, pause or report a failed or blocked outcome with intermediate files.
 To complete, it delegates a direct `verify` task on the saved candidate, grants
 write access only to the report paths, then cites `verification_task_id` in its
 report. A different Bot and principal must perform an independent check.
+The submitter and direct contributors to the chosen changes (including previous
+assignees through handoffs) cannot be the independent verifier. This checks
+recorded identities, not the independence of models or companies.
 Without `independent`, the same Bot can run the registered tool on its own
 candidate in this attempt.
 

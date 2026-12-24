@@ -30,7 +30,7 @@ class DeliveryContinuityTests(unittest.TestCase):
         c = self.c = fixtures.CrewToolEvidenceTests()
         c.setUp()
         self.addCleanup(c.tearDown)
-        for role in ('lead','control'):
+        for role in ('lead','control','mechanical'):
             c.owner.call('bind_development_bot', {'session_id':c.sid, 'bot_id':role,
                 'principal_id':role, 'version':1, 'write_scope':c.tool_scope,
                 'can_assign':role=='lead', 'can_integrate':role=='lead', 'enabled':True})
@@ -98,6 +98,10 @@ class DeliveryContinuityTests(unittest.TestCase):
             first = a['change']
             state = manager.call('integrate_bot_task',{**ref,'state_id':c.base['id'],
                 'changes':[{'id':first['id'],'version':first['version']}],'summary':'Selected'})['state']
+            with self.assertRaises(Fault) as conflict:
+                self.finish(ref,status='waiting',assignments=[c.assignment('mechanical',kind='verify',
+                    state_id=state['id'],write_scope=['stress.json'],dependencies=['mechanical.txt'])])
+            self.assertEqual(conflict.exception.code, 'unauthorized')
             check = self.finish(ref,status='waiting',assignments=[c.assignment('control',kind='verify',
                 state_id=state['id'],write_scope=['stress.json'],dependencies=['mechanical.txt'])])['children'][-1]
             with c.worker('control', lambda *_:None) as original:
@@ -111,6 +115,10 @@ class DeliveryContinuityTests(unittest.TestCase):
                     'snapshot':c.artifact({'mechanical.txt':'later','control.txt':'1'}),'work_status':'working',
                     'summary':'Other branch','rationale':'Alternative','unfinished':[],'capture':{'scope':'test','missing':[]}})
                 c.owner.call('share_change',{'change_id':other['change']['id'],'version':other['change']['version']})
+                with self.assertRaises(Fault) as conflict:
+                    c.owner.call('request_bot_handoff',{'task_id':check,'version':self.get(check)['task']['version'],
+                        'to_bot_id':'mechanical','reason':'Requested reviewer authored the selected candidate'})
+                self.assertEqual(conflict.exception.code, 'unauthorized')
                 h = c.owner.call('request_bot_handoff',{'task_id':check,'version':self.get(check)['task']['version'],
                     'to_bot_id':'designer','reason':'Shift change'})
             ack = c.owner.call('acknowledge_bot_handoff',{'handoff_id':h['id'],'version':h['version'],

@@ -24,6 +24,30 @@ def check_baseline(core, s, task):
                 'stale_basis', 'Submission plan changed. Reassess the task')
 
 
+def check_reviewer(s, task, bot_id, principal_id, code='unauthorized'):
+    """Check the declared contributors to this delivery, including transferred work."""
+    if not task.get('submission_checks', {}).get('independent'):
+        return
+    contributors = [task]
+    changes = {ref['id'] for ref in task.get('integration', {}).get('changes', [])}
+    if task.get('selection_id'):
+        choice = s['bot_decisions'][task['selection_id']]
+        changes.update(ref['id'] for ref in choice['selected_changes'])
+    for ident in changes:
+        change = s['dev_changes'][ident]
+        require(principal_id not in {change['author'], change['assignee']}, code,
+                'An independent verifier cannot author the integrated changes')
+    for ident in task['children']:
+        child = s['bot_tasks'][ident]
+        if child.get('change_id') in changes:
+            contributors.append(child)
+    for source in contributors:
+        for ident in [source['id'], *source.get('predecessor_task_ids', [])]:
+            person = s['bot_tasks'][ident]
+            require(person['principal_id'] != principal_id and person['bot_id'] != bot_id, code,
+                    'Use a verifier independent of the submitter and selected contributors')
+
+
 def _assess(core, s, task, child_id, con):
     settings = task['submission_checks']
     pin = task['submission_plan']
@@ -51,8 +75,8 @@ def _assess(core, s, task, child_id, con):
         require(_fixed_context(assigned['context']) == _fixed_context(state['context']),
                 'evidence_required', 'Verification changed the candidate premises')
     if settings.get('independent'):
-        require(child_id and verifier['principal_id'] != task['principal_id'] and verifier['bot_id'] != task['bot_id'],
-                'evidence_required', 'Delegate to a separate verification Bot and cite verification_task_id')
+        require(child_id, 'evidence_required', 'Delegate to a separate verification Bot and cite verification_task_id')
+        check_reviewer(s, task, verifier['bot_id'], verifier['principal_id'], 'evidence_required')
     receipt = core._verified_checks(s, state, pin, checks, [verifier['id']], verifier['created_seq'], con,
                                      {(verifier['id'], verifier['attempt'])})
     return verifier, state, receipt
