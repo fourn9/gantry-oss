@@ -75,7 +75,8 @@ register('finish_bot_task', {'task_id': S, 'fence': S, 'report': {
 register('hold_bot_task', {'task_id': S, 'fence': S, 'reason': S}, ['task_id', 'fence', 'reason'])
 register('recover_bot_task', {'task_id': S, 'version': I, 'runtime_fence': S, 'confirm_stopped': S},
     ['task_id', 'version', 'runtime_fence', 'confirm_stopped'])
-register('cancel_bot_task', {'task_id': S, 'include_descendants': FLAG, 'requested_by_bot': S, 'version': I, 'reason': S},
+register('cancel_bot_task', {'task_id': S, 'include_descendants': FLAG, 'expected_descendants': A,
+    'requested_by_bot': S, 'version': I, 'reason': S},
     ['task_id', 'version', 'reason'])
 register('send_bot_message', {'task_id': S, 'from_bot_id': S, 'body': S,
     'kind': {'enum': ['question', 'answer', 'objection', 'dependency', 'handoff', 'report']},
@@ -609,6 +610,9 @@ class BotDevelopmentMixin:
             require(b['can_assign'] and self._bd_subordinate(s, b['bot_id'], task['bot_id']), 'unauthorized', 'Manager authority required')
         require(task['version'] == a['version'] and task['status'] not in TERMINAL, 'conflict', 'Task already ended or changed')
         scope = bot_dependencies.stop_scope(s, task)
+        if 'expected_descendants' in a:
+            require(sorted(a['expected_descendants']) == sorted(scope['descendants']), 'stale_basis',
+                    'Delegated work changed. Review the stop scope again')
         ids = [task['id']] + (scope['descendants'] if a.get('include_descendants') else [])
         # Check every delegation before revoking any lease, including after a role change.
         if not self._bd_owner(actor, p):

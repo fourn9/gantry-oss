@@ -130,3 +130,10 @@ The worker checks source, destination, authority and provenance. No unit convers
 CAD transformation, semantic compatibility check, or automatic choice of evidence
 is implied. After a change, extract again on the new state. A declined, cancelled
 or unconfirmed reply is not evidence.
+
+The setup host honors an explicitly approved recovery policy for confirmed
+stopped inferences. It releases the old lease and opens a new one on the
+same local journal. A temporary 429 must clear both the provider backoff
+and local cooldown. Quota exhaustion, uncertain tool effects and exhausted
+retry allowances are held for review. The standalone CLI still requires a
+supervisor or an operator to reconnect when a fresh lease is needed.

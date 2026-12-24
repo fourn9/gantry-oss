@@ -271,3 +271,23 @@ experience; the same model may repeat or rationalize mistakes. Next evaluate hel
 work with and without experience, repeated failure, changed conditions, independent
 correctness, end-to-end time and token cost. See [validation](BOT_CONTINUITY_VALIDATION.md)
 and [the existing learning design](BOT_LEARNING.md).
+
+### Studio controls
+
+The project owner can open **Team → Schedule** to delegate future reassessments
+per Bot. Individual assignments remain the default. A connected runtime alone
+does not create a watch. Changes or due dates require a watch or date from the
+Bot's working note. A recurring interval can wake the Bot without a note.
+The scheduled worker must have personal continuity enabled. Studio reports the
+stored policy, observed presence and watch counts, without exposing the notes.
+A scheduled time is an eligibility time, never a promise of immediate execution.
+Scope, dependency files and completion conditions are explicit. Revising or
+disabling standing authority fences earlier work under that delegation.
+Saving a policy or viewing Team does not itself run a model.
+
+**Assign work → Required checks** optionally asks for measured evidence and a
+separate verifier. See [checked delivery](CREW_VERIFICATION.md). Sharing alone
+does not adopt a revision. **Stop work** targets the current assignment, with
+a separate choice to include its active descendants. If the reviewed list has
+changed, refresh before stopping. Independent questions and already running
+external operations require separate reconciliation.

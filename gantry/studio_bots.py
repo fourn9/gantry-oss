@@ -1,7 +1,8 @@
 """Version-anchored Studio requests over the existing persistent Bot task queue."""
 import copy
 from .contracts import register, S, I, A
-from .model import require, uid, digest
+from .model import require, uid, digest, Fault
+from .bot_dependencies import stop_scope, TERMINAL
 from .development import in_scope
 from .studio_discussion import ANCHOR
 from .bot_submission import SUBMISSION_CHECKS
@@ -50,6 +51,31 @@ class StudioBotsMixin:
             'host':'customer-managed', 'version':rt['version'], 'environment':copy.deepcopy(rt['environment']),
             'principal_id':rt['principal_id'], 'enabled':rt['enabled']}
 
+    def _studio_continuation(self, s, sid, bid, runtime):
+        """Owner-only metadata. No private notes, polling or assignment on read."""
+        policy = s.get('bot_continuations', {}).get(digest([sid,bid]))
+        if not policy or not policy['enabled']:
+            return {'status':'one_off', 'version':policy['version'] if policy else 0}
+        item = {k:copy.deepcopy(policy.get(k)) for k in
+                ('version','routine','write_scope','dependencies','completion','next_due_at')}
+        note = self._working_note(s, sid, bid)
+        try:
+            self._continuation_integrity(s, policy)
+            require(not note or note['principal_id']==policy['principal_id'], 'unauthorized',
+                    'A new executor requires reassessment')
+        except Fault as exc:
+            return {**item, 'status':'needs_review','reason':exc.code}
+        watch = note['content'] if note else {}
+        item.update(watched_files=len(watch.get('watch_paths',[])),
+                    watched_tasks=len(watch.get('watch_tasks',[])), due_at=watch.get('due_at'))
+        if runtime['presence'] != 'online' or runtime.get('principal_id') != policy['principal_id']:
+            item['status'] = 'offline'
+        elif not any(item[k] for k in ('watched_files','watched_tasks','due_at','routine')):
+            item['status'] = 'awaiting_watch'
+        else:
+            item['status'] = 'configured'
+        return item
+
     def _studio_team_session(self, s, actor, d):
         p = s.get('bot_projects',{}).get(d['id'])
         bindings = [b for b in s.get('bot_bindings',{}).values()
@@ -57,8 +83,13 @@ class StudioBotsMixin:
         bots = []
         for binding in sorted(bindings,key=lambda b:b['bot_id']):
             bot = s['persistent_bots'][binding['bot_id']]
-            bots.append({'bot':copy.deepcopy(bot), 'binding':copy.deepcopy(binding),
-                'runtime':self._studio_presence(s,bot['id'])})
+            runtime = self._studio_presence(s,bot['id'])
+            item = {'bot':copy.deepcopy(bot),'binding':copy.deepcopy(binding),'runtime':runtime}
+            if (p and self._bd_owner(actor,p) and actor['id']==d['owner']
+                    and ('allowed_commands' not in actor or
+                         {'configure_bot_continuation','get_bot_working_state'} <= set(actor['allowed_commands']))):
+                item['continuation'] = self._studio_continuation(s,d['id'],bot['id'],runtime)
+            bots.append(item)
         principals = [{'id':pid,'kind':s['principals'][pid]['kind']}
             for pid in sorted(set(d['actors'])) if pid in s['principals'] and s['principals'][pid]['kind']=='agent' and s['principals'][pid].get('enabled',True)
             and ('work' in s['principals'][pid]['permissions'] or 'admin' in s['principals'][pid]['permissions'])]
@@ -126,8 +157,13 @@ class StudioBotsMixin:
             if anchor is not None and r['anchor']!=anchor: continue
             task=s['bot_tasks'][r['task_id']]
             owner=s['bot_projects'][task['session_id']]['owner']
+            can_stop = bool(actor and actor['kind']=='human' and actor['id']==owner
+                and task['status'] not in TERMINAL and
+                ('allowed_commands' not in actor or 'cancel_bot_task' in actor['allowed_commands']))
             handoff=s.get('bot_handoffs',{}).get(task.get('handoff_id'))
             rows.append({**copy.deepcopy(r),'status':task['status'],'task_version':task['version'],
+                'can_stop':can_stop, 'stop_scope':stop_scope(s,task) if can_stop else None,
+                'verified_submission':copy.deepcopy(task.get('verified_submission')),
                 'can_handoff':bool(actor and actor['kind']=='human' and actor['id'] in {owner,r['requester']}),
                 'can_acknowledge':bool(actor and handoff and (actor['id']==handoff['source_principal'] or actor['kind']=='human' and actor['id']==owner)),
                 'bot_id':task['bot_id'],'bot_name':s['persistent_bots'][task['bot_id']]['name'],

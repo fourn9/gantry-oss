@@ -1,6 +1,6 @@
 import {intentKey} from './intent_key.js';
 import {esc as e} from './ui.js';
-import {teamView,requestForm} from './studio_bot_views.js';
+import {teamView,requestForm,scheduleForm,stopForm} from './studio_bot_views.js';
 const lines=s=>s.split('\n').map(x=>x.trim()).filter(Boolean);
 const option=(value,label,selected)=>`<option value="${e(value)}" ${value===selected?'selected':''}>${e(label)}</option>`;
 const profile=(mission,scope)=>({mission,responsibilities:[mission],focus_paths:scope,
@@ -25,7 +25,8 @@ export function createBotUI({api,modal,toast,getContext,refresh}){
       await api('studio_request_bot',{...(detail.work.id?{work_id:detail.work.id}:{project_id:detail.work.project_id}),version:detail.work.version,state_id:selection.state_id,
         anchor:selection.anchor,mode,bot_id:form.bot.value,body:form.body.value,
         completion:mode==='ask'?['Answer the recorded question with evidence and limitations']:lines(form.completion.value),
-        write_scope:mode==='ask'?[]:lines(form.scope.value)},intent);
+        write_scope:mode==='ask'?[]:lines(form.scope.value),
+        ...(mode==='assign'?checkedDelivery(form):{})},intent);
       toast(mode==='ask'?'Question queued':'Work assigned');if(getContext().epoch===epoch)await refresh();
     },mode==='ask'?'Send question':'Assign work');
   }
@@ -56,11 +57,48 @@ gantry-crew --url GANTRY_URL --token-file AGENT_TOKEN bot-worker --config /priva
     const s=find(detail.work.session_id);
     modal('Hand off work',`<p>${e(r.bot_name)} · ${e(r.body)}</p><label>Receiving Bot<select name="bot">${s.bots.filter(x=>x.bot.enabled&&x.binding.enabled&&(r.write_scope||[]).every(p=>x.binding.write_scope.some(q=>q==='*'||p===q||p.startsWith(q.replace(/\/$/,'')+'/')))).map(x=>option(x.bot.id,x.bot.name+(x.bot.id===r.bot_id?' · same identity, new runtime':''),'')).join('')}</select></label><label>Reason<textarea name="reason" required></textarea></label><p>The current executor will be fenced. It must stop and acknowledge its saved checkpoint before the receiving Bot can continue. Unsaved local edits are not transferred automatically.</p>`,async form=>{await api('request_bot_handoff',{task_id:r.task_id,version:r.task_version,to_bot_id:form.bot.value,reason:form.reason.value});toast('Handoff requested · waiting for stop acknowledgement');if(getContext().epoch===epoch)await refresh();},'Request handoff');
   }
+  function schedule(value){
+    const [sid,bid]=value.split('|'),session=find(sid),row=session?.bots.find(x=>x.bot.id===bid);
+    if(!row?.continuation)throw new Error('Refresh Team before changing the schedule.');
+    const intent=intentKey(),c=row.continuation;
+    let savedAt;
+    modal('Bot schedule',scheduleForm(row), async form=>{
+      const enabled=form.cadence.value!=='one_off',regular=form.cadence.value==='routine';
+      savedAt??=Date.now();
+      const interval=Math.round(Number(form.minutes.value)*60000);
+      if(regular && (!Number.isSafeInteger(interval)||interval<1||!Number.isSafeInteger(savedAt+interval)))throw new Error('Enter a positive interval in minutes.');
+      const completion=enabled?lines(form.completion.value):['Work only on individual assignments'];
+      if(!completion.length)throw new Error('Enter a completion condition.');
+      const first=c.routine?.interval_ms===interval?c.next_due_at:savedAt+interval;
+      await api('configure_bot_continuation',{session_id:sid,bot_id:bid,version:c.version,enabled,
+        write_scope:enabled?lines(form.scope.value):[],dependencies:enabled?lines(form.depends.value):[],completion,
+        routine:regular?{interval_ms:interval,first_due_at:first}:null},intent);
+      toast(enabled?'Schedule saved · requires a connected continuity worker':'Reassessment disabled');
+    },'Save schedule');
+  }
+  function stopRequest(id){
+    const {detail,epoch}=getContext(),r=detail?.bot_requests.find(r=>r.id===id);
+    if(!r?.can_stop||!r.stop_scope)throw new Error('Review the current assignment first.');
+    const intent=intentKey();
+    modal('Stop work',stopForm(r),async form=>{
+      const reason=form.reason.value.trim();if(!reason)throw new Error('Provide a reason for stopping.');
+      await api('cancel_bot_task',{task_id:r.task_id,version:r.task_version,reason,
+        include_descendants:Boolean(form.subtree?.checked),expected_descendants:r.stop_scope.descendants},intent);
+      toast('Work stopped in Gantry');if(getContext().epoch===epoch)await refresh();
+    },'Stop work');
+  }
   function acknowledge(id){const {detail,epoch}=getContext(),r=detail.bot_requests.find(r=>r.id===id),h=r.handoff;
     modal('Confirm executor stopped',`<p>Only continue after the external process has stopped. The receiving Bot resumes from the latest checkpoint saved in Gantry.</p><label>How did you confirm it stopped?<textarea name="stopped" required></textarea></label><label>Handoff summary<textarea name="summary" required></textarea></label><label>Unfinished work or unsaved edits (one per line)<textarea name="unfinished"></textarea></label>`,async form=>{await api('acknowledge_bot_handoff',{handoff_id:h.id,version:h.version,confirm_stopped:form.stopped.value,summary:form.summary.value,unfinished:lines(form.unfinished.value)});toast('Handoff ready · recipient will accept on reconnect');if(getContext().epoch===epoch)await refresh();},'Confirm stopped');
   }
   return {handlers:{reply:()=>document.querySelector('#studio-draft')?.focus(),team:showTeam,'ask-bot':()=>request('ask'),'assign-bot':()=>request('assign'),
     'crew-setup':sid=>{document.querySelector('#dialog').close();location.hash='#studio-crew/'+encodeURIComponent(sid);},
     'team-add':editTeam,'team-edit':editTeam,'team-execution':execution,'agent-connect':connect,'bot-runtime':runtime,
-    'handoff-bot':handoff,'ack-handoff':acknowledge}};
+    'stop-request':stopRequest,'bot-schedule':schedule,'handoff-bot':handoff,'ack-handoff':acknowledge}};
+}
+
+function checkedDelivery(form){
+  const path=form.plan_path?.value.trim(),ids=lines(form.check_ids?.value||''),independent=Boolean(form.independent?.checked);
+  if(!path&&!ids.length&&!independent)return {};
+  if(!path||!ids.length||new Set(ids).size!==ids.length)throw new Error('Enter a saved plan path and distinct check IDs.');
+  return {submission_checks:{plan_path:path,check_ids:ids,independent}};
 }
