@@ -28,6 +28,18 @@ class ActionInputBudgetTests(unittest.TestCase):
             action_input(f.full, f.workspace, {'local_tools': {'oversize': 'x'*490000}}, None, 0)
         self.assertEqual(caught.exception.code, 'context_limit')
 
+    def test_public_tool_descriptions_validate_shape_and_omit_private_paths(self):
+        from gantry.crew_runtime import action_input
+        f = self.fixture
+        with self.assertRaises(Fault) as caught:
+            action_input(f.full, f.workspace, {'local_tools':{'invalid': 'not-a-command'}}, None, 0)
+        self.assertEqual(caught.exception.code, 'invalid_input')
+        tool = {'argv':['/private/local/runner','--private-argument'], 'timeout_seconds':10}
+        result = action_input(f.full, f.workspace, {'local_tools':{'bench':tool}}, None, 0)
+        self.assertEqual(result['available_tools'], {'bench': {'timeout_seconds':10}})
+        self.assertNotIn('/private/local/runner', canonical(result))
+        self.assertNotIn('--private-argument', canonical(result))
+
     def test_real_worker_budgets_large_previous_receipt_before_inference(self):
         import test_bot_development as worker_fixtures
         from gantry.bot_worker import environment_manifest

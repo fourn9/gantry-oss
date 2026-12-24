@@ -533,7 +533,7 @@ class BotDevelopmentMixin:
         outstanding = any(s['bot_tasks'][i]['status'] not in TERMINAL for i in task['children'])
         questions = [s['bot_task_messages'][i] for i in task.get('consultations', [])]
         require(report['status'] != 'waiting' or outstanding or any(q['status'] == 'open' for q in questions),
-                'invalid_input', 'Waiting requires unfinished children or an open consultation. Review the returned outcome first')
+                'invalid_input', 'Waiting requires child work or a consultation that is still open. Review the returned outcome first')
         if report['integrate_changes']:
             self._bd_integrate(s, actor, task, {'state_id': task['state_id'],
                 'changes': report['integrate_changes'], 'summary': report['summary']}, fx, n, con)

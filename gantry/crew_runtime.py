@@ -408,6 +408,12 @@ def _publish_tool_evidence(client, ref, config, workspace, saved, marker, key):
 
 def action_input(full, workspace, config, last_result, number):
     from .bot_execution import _input, _fit_optional_previews
+    from .crew_capabilities import validate_runtime
+    # Bound private configuration before creating its public projection. Never
+    # pass argv (possibly containing paths or local secrets) to inference.
+    require(len(canonical(config.get('local_tools', {})).encode()) <= 480000, 'context_limit',
+            'Tool configuration exceeds budget')
+    validate_runtime(config)
     context = _input(full, workspace)
     production = bool(full.get('production') and full['task'].get('studio_mode') != 'ask'
                       and not full['task'].get('reply_request_id'))
