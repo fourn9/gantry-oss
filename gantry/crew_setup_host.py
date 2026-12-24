@@ -50,6 +50,7 @@ def guarded_inference(infer):
 def public_prepared(review):
     return {k: review[k] for k in ('proposal_hash', 'runtime_plan_hash')} | {'roles': [
         {k: r[k] for k in ('role_id', 'principal_id', 'reused')} |
+        ({'capabilities':r['capabilities']} if 'capabilities' in r else {}) |
         {'name': r['environment']['name'], 'tools': r['environment']['tools']}
         for r in review['runtimes']]}
 

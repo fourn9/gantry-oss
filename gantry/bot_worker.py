@@ -84,8 +84,8 @@ class BotWorker:
         require(not config.get('personal_continuity') or config.get('workflow') == 'bot_development',
                 'invalid_input', 'Personal continuity belongs to independent Bot development')
         self.client, self.config = client, config
-        from .bot_auto_recovery import policy
-        self.recovery_policy = policy(config)
+        from .crew_capabilities import validate_runtime
+        self.recovery_policy = validate_runtime(config)
         self.bot_id = config['bot_id']
         self.root = Path(journal) / digest(self.bot_id)
         require(not self.root.is_symlink(), 'scope_denied', 'Runtime root must not be a symlink')

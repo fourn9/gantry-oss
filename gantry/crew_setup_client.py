@@ -16,7 +16,7 @@ from .project_connect import private_dir, save, load, locked
 
 BACKENDS = {'codex-subscription': 'codex_subscription', 'customer-command': 'external_agent'}
 RUNTIME_FIELDS = {'name', 'tools', 'command', 'executable_hash', 'cad_python', 'verification',
-                  'environment_definition', 'local_tools', 'tool_runtime', 'sandbox'}
+                  'environment_definition', 'local_tools', 'tool_runtime', 'sandbox', 'tool_evidence', 'recovery_policy'}
 WORKFLOW = {'workflow': 'bot_development', 'agent_loop': True, 'experience_learning': True,
             'learning_mode': 'selective', 'personal_continuity': True}
 
@@ -105,6 +105,8 @@ def _runtime_template(backend, template):
     else:
         require('command' not in template and 'executable_hash' not in template, 'invalid_input', 'Subscription inference does not use a customer command')
     config = {**copy.deepcopy(template), 'backend': BACKENDS[backend], **WORKFLOW}
+    from .crew_capabilities import validate_runtime
+    validate_runtime(config)
     validate(environment_manifest(config), ENVIRONMENT)
     return config
 
@@ -119,7 +121,8 @@ def _review(saved):
         'runtime_plan_hash': saved['runtime_plan_hash'], 'bindings': saved['bindings'],
         'runtimes': [{'role_id': r['role_id'], 'principal_id': r['principal_id'], 'config_file': r['config_file'],
                      'token_file': r['config']['token_file'], 'reused': r['reused'],
-                     'environment': environment_manifest(r['config']), 'configuration': r['config']} for r in saved['runtimes']],
+                     'environment': environment_manifest(r['config']), 'configuration': r['config'],
+                     **({'capabilities':r['capabilities']} if 'capabilities' in r else {})} for r in saved['runtimes']],
         'authority_granted': bool(saved.get('activation')), 'workers_started': False}
 
 
@@ -160,10 +163,12 @@ def prepare(client, setup_id, journal, backend, template, mappings=None):
             require(len(sessions) == 1, 'scope_denied', 'Setup session is not available to this owner')
             roles = d['proposal']['content']['roles']
             require({m['role_id'] for m in mappings} <= {r['role_id'] for r in roles}, 'invalid_input', 'Unknown role mapping')
-            saved = {'intent': intent, 'binding': binding, 'version': d['version'],
+            saved = {'intent': intent, 'binding': binding, 'version': d['version'], 'state_id':d['state_id'],
                 'proposal_hash': d['proposal']['hash'], 'roles': roles, 'ledger_id': members['ledger_id'],
                 'zone': sessions[0]['zone'], 'bindings': [], 'runtimes': []}
             save(path, saved)
+        from .crew_capabilities import describe
+        preflight = {}
         mapped = {m['role_id']: m for m in mappings}
         for role in saved['roles'][len(saved['runtimes']):]:
             rid = role['role_id']; local = private_dir(root/('role-'+digest(rid)[:24]))
@@ -203,9 +208,11 @@ def prepare(client, setup_id, journal, backend, template, mappings=None):
                 require(not mapping or not mapping.get('config_file'), 'invalid_input', 'New Bots use a new generated config; existing config files are never overwritten')
                 config_file = local/'worker.json'
                 config = {**copy.deepcopy(runtime_template), 'url': binding['endpoint'], 'token_file': str(token_file)}
+            capabilities = describe(client, saved.get('state_id'), config, role['write_scope'], preflight)
             saved['bindings'].append(member_binding)
             saved['runtimes'].append({'role_id': rid, 'principal_id': principal, 'config_file': str(config_file),
-                                     'config': config, 'token_hash': token_hash(token_file.read_text().strip()), 'reused': bool(existing)})
+                                     'config': config, 'token_hash': token_hash(token_file.read_text().strip()),
+                                     'reused': bool(existing), 'capabilities': capabilities})
             save(path, saved)
         require(len({b['principal_id'] for b in saved['bindings']}) == len(saved['bindings']), 'invalid_input', 'Each Bot requires a distinct dedicated principal')
         saved['runtime_plan_hash'] = digest(_plan(saved)); save(path, saved)

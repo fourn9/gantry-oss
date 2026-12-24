@@ -5386,6 +5386,34 @@
               "items": {
                 "additionalProperties": false,
                 "properties": {
+                  "capabilities": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "can_edit": {
+                        "type": "boolean"
+                      },
+                      "can_read": {
+                        "type": "boolean"
+                      },
+                      "can_record_evidence": {
+                        "type": "boolean"
+                      },
+                      "can_run_tools": {
+                        "type": "boolean"
+                      },
+                      "recovery_enabled": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "can_read",
+                      "can_edit",
+                      "can_run_tools",
+                      "can_record_evidence",
+                      "recovery_enabled"
+                    ],
+                    "type": "object"
+                  },
                   "name": {
                     "maxLength": 160,
                     "minLength": 1,

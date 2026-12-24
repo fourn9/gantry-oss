@@ -104,7 +104,8 @@ class HostIntegrationTests(unittest.TestCase):
             control = self.call('get_crew_setup_control', {'setup_id': d['id']})
             self.assertTrue(control['hosts'][0]['online'])
             prepared = control['prepared']; self.assertEqual(len(prepared['roles']), 2)
-            self.assertEqual(set(prepared['roles'][0]), {'role_id', 'principal_id', 'reused', 'name', 'tools'})
+            self.assertEqual(set(prepared['roles'][0]), {'role_id', 'principal_id', 'reused', 'name', 'tools', 'capabilities'})
+            self.assertFalse(prepared['roles'][0]['capabilities']['can_record_evidence'])
             public = str(control)
             for secret in ('token_file', 'config_file', 'worker_commands', 'private-provider-value', str(self.root)):
                 self.assertNotIn(secret, public)

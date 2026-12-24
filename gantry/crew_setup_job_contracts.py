@@ -6,9 +6,11 @@ HASH={'type':'string','minLength':64,'maxLength':64}
 LABEL={'type':'string','minLength':1,'maxLength':160}
 TOOLS={'type':'array','maxItems':40,'items':{'type':'string','minLength':1,'maxLength':80}}
 INSTANCE={'host_id':ID,'instance_id':ID}
+CAPABILITIES = {k:{'type':'boolean'} for k in ('can_read','can_edit','can_run_tools','can_record_evidence','recovery_enabled')}
 PREPARED={'type':'object','properties':{'proposal_hash':HASH,'runtime_plan_hash':HASH,
     'roles':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'object','properties':{
-        'role_id':ID,'principal_id':ID,'reused':{'type':'boolean'},'name':LABEL,'tools':TOOLS},
+        'role_id':ID,'principal_id':ID,'reused':{'type':'boolean'},'name':LABEL,'tools':TOOLS,
+        'capabilities':{'type':'object','properties':CAPABILITIES,'required':list(CAPABILITIES),'additionalProperties':False}},
         'required':['role_id','principal_id','reused','name','tools'],'additionalProperties':False}}},
     'required':['proposal_hash','runtime_plan_hash','roles'],'additionalProperties':False}
 register('register_crew_setup_host',{**INSTANCE,'name':LABEL,'config_hash':HASH,

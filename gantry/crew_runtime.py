@@ -151,10 +151,8 @@ def _tool(client, ref, config, args, workspace, step, scope, zone):
     tools = config.get('local_tools', {})
     require(args['name'] in tools, 'scope_denied', 'Tool not in the owner-approved environment')
     command = tools[args['name']]
-    require(set(command) == {'argv', 'timeout_seconds'} and isinstance(command['argv'], list)
-            and command['argv'] and all(isinstance(x, str) for x in command['argv'])
-            and type(command['timeout_seconds']) is int and 1 <= command['timeout_seconds'] <= 7200,
-            'invalid_input', 'Invalid installed tool declaration')
+    from .crew_capabilities import validate_command
+    validate_command(command)
     scratch = step/'scratch'
     from .bot_execution import safe_fingerprint
     safe_fingerprint(workspace)
