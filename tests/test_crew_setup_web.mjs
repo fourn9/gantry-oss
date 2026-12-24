@@ -66,3 +66,9 @@ test('plain role edits preserve evidence and conventions and never silently chan
  assert.equal(original.roles[0].name,'Lead');assert.equal(edited.roles[0].name,'Integration');
  original.roles[0].existing_bot_id='persistent';assert.throws(()=>model.editRole(original,0,{}),/existing Bot/);
 });
+test('preflight reports capabilities separately and handles older hosts',()=>{
+ assert.match(views.capabilities(null),/not reported/);
+ const c={can_read:true,can_edit:false,can_run_tools:true,can_record_evidence:false,recovery_enabled:true};
+ assert.match(views.capabilities(c),/Read only · Tools available · No usable evidence mapping · Recovery enabled/);
+ assert.match(views.capabilities({...c,can_record_evidence:true}),/Evidence mapping ready/);
+});

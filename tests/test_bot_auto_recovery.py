@@ -27,6 +27,30 @@ class BotAutoRecoveryTests(unittest.TestCase):
         state.update(changes); persist(root/'inference.json', state)
         (root/'events.jsonl').write_text('{"type":"turn.started"}\n')
 
+    def test_recovered_delivery_can_reflect_without_an_extra_host_tick(self):
+        self.enable(experience_learning=True, learning_mode='selective')
+        task = self.c.task('designer')
+        calls = []
+        def infer(ctx, schema, directory):
+            calls.append(ctx.get('operation', 'action'))
+            if ctx.get('operation') == 'reflect_on_experience':
+                return {'output':{'lessons':[], 'feedback':[], 'unknowns':['Fixture only']}}
+            if not (Path(directory)/'inference.json').exists():
+                self.timeout(directory,ctx,schema)
+                raise Fault('provider_timeout','Confirmed stop before answer')
+            return self.c.action('finish', self.c.answer())
+        with self.c.worker('designer',infer) as worker:
+            self.assertEqual(worker.tick()[0]['reason'],'provider_timeout')
+            worker.tick()  # record the interrupted task
+        with patch('time.time',return_value=10**10), self.c.worker('designer',infer) as replacement:
+            result = replacement.tick()
+        self.assertEqual(result[0]['task']['status'],'completed')
+        self.assertEqual(calls,['action','action','reflect_on_experience'])
+        pending = self.c.clients['designer'].call('list_bot_reflections', {'bot_id':'designer'})
+        self.assertEqual(pending['items'],[])
+        self.assertEqual(len(self.c.owner.call('get_bot_task',{'task_id':task['id']})['task']['reports']),1)
+        self.assertTrue(self.c.owner.call('replay')['matched'])
+
     def test_restart_resumes_stopped_timeout_without_repeating_completed_action(self):
         self.enable(); task = self.c.task('designer'); calls = []
         def infer(ctx, schema, directory):
@@ -73,6 +97,61 @@ class BotAutoRecoveryTests(unittest.TestCase):
                 saved=json.loads(next(worker.root.rglob('auto-recovery.json')).read_text())
                 self.assertEqual(saved['attempts'], 0)
         self.assertEqual(len(calls), 1)
+
+    def test_setup_host_reconnects_eligible_worker_and_never_repeats_finished_effects(self):
+        from gantry.crew_setup_host_workers import HostWorkers
+        from gantry.project_connect import save
+        import threading
+        import time
+        self.c.enable_loop('designer',backend='codex_subscription',
+            recovery_policy={'max_attempts':1, 'cooldown_seconds':1})
+        task = self.c.task('designer')
+        finished = threading.Event()
+        requested = []
+        def infer(ctx, schema, directory):
+            requested.append(ctx['round'])
+            if ctx['round']==0:
+                return self.c.action('read', {'path':'mechanical.txt'})
+            marker = Path(directory)/'inference.json'
+            if not marker.exists():
+                self.timeout(directory, ctx, schema)
+                raise Fault('provider_timeout', 'Stopped synthetic inference')
+            if json.loads(marker.read_text())['phase'] != 'retry_ready':
+                raise Fault('outcome_unknown', 'No confirmed retry')
+            finished.set()
+            return self.c.action('finish', self.c.answer())
+        host = HostWorkers(self.c.root/'host-workers',client_factory=lambda c:self.c.clients[c['bot_id']],
+            infer_fn=infer, interval=.025)
+        try:
+            path = self.c.root/'runtime-config.json'
+            save(path, self.c.configs['designer'])
+            host.start_setup('team',{'runtimes':[{'config_file':str(path)}]})
+            before=host.workers['designer']['worker'].runtime['fence']
+            host.run_setup('team')
+            self.assertTrue(finished.wait(4),'Stopped worker did not reconnect')
+            self.assertNotEqual(before,host.workers['designer']['worker'].runtime['fence'])
+            for _ in range(40):
+                view=self.c.owner.call('get_bot_task',{'task_id':task['id']})
+                if view['task']['status']=='completed': break
+                time.sleep(.025)
+            self.assertEqual(view['task']['status'],'completed')
+            self.assertEqual(requested,[0,1,1])
+            self.assertEqual(len([a for a in view['actions'] if a['kind']=='read']),1)
+            worker = host.workers['designer']['worker']
+            journal = worker.root
+            calls = []
+            original = worker.client.call
+            def count_stops(name, args=None, key=None):
+                if name == 'stop_bot_runtime':
+                    calls.append(args['fence'])
+                return original(name, args, key)
+            worker.client.call = count_stops
+            host.stop_setup('team')
+            self.assertFalse(host.workers)
+            self.assertEqual(calls, [worker.runtime['fence']])
+            self.assertFalse((journal/'shutdown.json').exists(), 'Confirmed shutdown should not require lease expiry')
+        finally:
+            host.stop_all()
 
     def test_explicit_quota_recovery_keeps_completed_read_and_original_pending_input(self):
         from test_monthly_usage_limit import quota_journal

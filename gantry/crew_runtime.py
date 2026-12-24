@@ -21,16 +21,17 @@ from .development import in_scope
 from .model import Fault, canonical, digest, require
 from .project_files import read_file, write_file
 from .runner import persist
-from . import project_sandbox
+from . import project_sandbox, crew_transfer
 
 SCHEMA = {'type': 'object', 'properties': {
-    'action': {'enum': ['observe', 'plan_verification', 'extract_evidence', 'issue_open', 'issue_review', 'issue', 'issues', 'requirements', 'propose_requirements', 'integrate', 'read', 'inspect_json', 'edit', 'replace', 'context', 'records', 'inspect', 'tool', 'publish_physical', 'ask', 'resolve', 'decision', 'remember', 'working_state', 'experience_use', 'team', 'stop', 'finish']},
+    'action': {'enum': ['observe', 'plan_verification', 'extract_evidence', 'apply_observation', 'issue_open', 'issue_review', 'issue', 'issues', 'requirements', 'propose_requirements', 'integrate', 'read', 'inspect_json', 'edit', 'replace', 'context', 'records', 'inspect', 'tool', 'publish_physical', 'ask', 'resolve', 'decision', 'remember', 'working_state', 'experience_use', 'team', 'stop', 'finish']},
     'arguments_json': S, 'rationale': S}, 'required': ['action', 'arguments_json', 'rationale'], 'additionalProperties': False}
 API_ACTIONS = {'issue_open': 'open_bot_issue', 'issue_review': 'review_bot_issue', 'ask': 'ask_bot', 'decision': 'record_bot_decision', 'remember': 'record_bot_experience',
                'working_state': 'update_bot_working_state', 'experience_use': 'record_bot_learning_use',
                'propose_requirements': 'propose_bot_requirements'}
 GUIDE = {
-    'extract_evidence': 'Acquire declared scalar fields from a saved JSON file: subject_id, path, profile, fields [{name,pointer,unit?,frame?,time_basis?}]. Runtime pins the current saved state; no arbitrary source hashes or state substitution. Values come from exact JSON pointers, not model transcription. Extraction is not physical validation or acceptance; retain source hashes, units, assumptions and missing semantics.',
+    'apply_observation': 'Copy a same-state scalar without retyping it. Choose action_id and field from a completed child shared_observations or consultations[].response_report.observations after resolve citing the answer_id. Supply matching unit/frame/time_basis if declared, plus destination path and JSON pointer to an existing scalar. No conversion, proof or adoption. Reserializes JSON.',
+    'extract_evidence': 'Use a stable subject_id from development.state.hierarchy[].id. To share a scalar, extract it yourself on the final saved state of this attempt, then include observation_refs [{action_id,field}] citing that extraction action (not the view ID) and field name. Acquire declared scalar fields from a saved JSON file: subject_id, path, profile, fields [{name,pointer,unit?,frame?,time_basis?}]. Runtime pins the current saved state; no arbitrary source hashes or state substitution. Values come from exact JSON pointers, not model transcription. Extraction is not physical validation or acceptance; retain source hashes, units, assumptions and missing semantics.',
     'plan_verification': 'Record verification intent before execution: plan_path, check_ids, purpose, question, assumptions, missing_inputs, tool_name, expected_outputs (exact selected report paths), next_steps {pass,fail,unknown}. Copies criteria and requirement refs only from the unchanged baseline physical plan and pins current inputs. Missing tools/inputs, report scope or tool_evidence mapping return unexecutable. Planned is not executed or safe. Choose the subsequent tool action and review measured results yourself; next steps never run automatically.',
     'observe': 'Retrieve 1-4 independent read/context/inspect/inspect_json requests in ONE turn: requests [{action,arguments}]. Read chunks deliver at most 2000 bytes each, with exact next_offset. Individual source versions/errors are preserved. Large results explicitly require narrower follow-up retrieval. No writes, tools, recursion or decisions. This is not an atomic cross-task snapshot. Prefer this when several known inputs are needed together.',
     'issue_open': 'Promote a saved followup: source_task_id, source_attempt, followup_id, owner_bot_id, paths, completion, verification_plan (saved physical plan path), check_ids. Explicitly declare scoped operational acceptance; preserve historical source. Returns stable issue ID and links this task. No adoption.',
@@ -39,7 +40,7 @@ GUIDE = {
     'issues': 'optional state_id/after/limit. Page project issues, including those outside the default bounded context. Use issue_ids in assignments; children and consultations inherit links.',
     'requirements': 'Optional after/limit. Page existing adopted requirement definitions in this project zone. Discovery is not assignment or fulfillment. Use exact reference IDs and saved source hashes to propose links; do not invent requirements from prose.',
     'propose_requirements': 'links [{requirement_id,revision_id,rationale,evidence:[{path,hash}]}], summary. Propose links to existing adopted requirements in a separate shared metadata change. Never invent IDs. The active task remains unchanged; inspect the candidate, then a delegated manager selects it for subsequent work. Missing formal requirements remain unlinked until defined through the existing requirement approval process.',
-    'integrate': 'state_id (current pinned input), changes [{id,version}], summary. Integrates shared candidates as an intermediate action, restores their exact combined files, and keeps this task running. Then inspect/edit/test yourself or finish waiting with a child assignment using the returned state_id. Does not verify or adopt. Requires integration delegation and no prior saved edits in this task; conflicts remain unresolved.',
+    'integrate': 'state_id (pinned input), changes [{id,version}], summary. Optional preview:true saves a comparison without switching files or consuming changes. Otherwise apply the exact selected changes, restore the combined files and continue. Test or delegate verification on the returned state. Does not verify or adopt. Requires integration delegation and an unedited task. Keep selected edits intact.',
     'read': 'path; optional offset and length (bytes, at most 6000 delivered per call). Returns the full chunk as UTF-8 text or base64 if a byte boundary splits UTF-8. Decode base64 to bytes; follow next_offset until null. Hash and size describe the entire source file.',
     'inspect_json': 'Read-only saved file: path, optional pointer (JSON pointer), offset, limit (1-30). Supports plain JSON or verified zlib-base64-json-v1 envelope, at most 16 MiB input / 64 MiB decoded. Optional nonempty_at filters the selected array by a literal relative JSON pointer, never an expression: excludes missing fields, null, false, zero and empty strings/arrays/objects. filter_counts distinguishes missing from empty/false. Returns source hashes, original source_indices and pagination. Values are bounded previews; follow exact pointers for nested omissions. Inspection is not validation or adoption.',
     'edit': 'path, content, expected_hash (sha256 from read, or absent). Within task scope only.',
@@ -47,17 +48,17 @@ GUIDE = {
     'context': 'pointer (JSON pointer into full authorized context), optional offset/limit. At most 30 entries or 6000 string characters per page; follow next_offset. Nested values remain bounded previews; use exact nested pointers for omitted content.',
     'inspect': 'task_id alone returns a compact peer result overview with exact section request arguments for reports (/task/reports), own_change, actions and development. Follow those requests with inspect; do not guess aliases. Explicit pointer/offset/limit fetch pages (pointer empty string selects root). At most 30 entries or 6000 string characters, reduced to the encoded delivery budget. Follow next_request for another page and omitted.request for nested content. task_version identifies the observed version; actions may be a history window. Saved results are not independent verification or adoption.',
     'records': 'kind (actions/decisions/learning_uses), optional after/limit. Defaults to own task. Optional task_id retrieves authorized same-project peer history beyond the inspect recent window. Peer pages are bounded; follow next_request and omitted.request using records, retaining kind/task_id/after/limit. Optional pointer/offset selects nested content within that records page. next_records_request advances the source history page. Follow-up page_hash binds nested reads to the same authorized page; on stale_basis reload that source page. Private learning and working-context protections remain enforced.',
-    'publish_physical': 'plan_path: a frozen physical plan already saved in the current state. Imports reports from this workspace through the fenced Bot adapter; never adopts.',
-    'tool': 'name from available_tools. No arbitrary argv. Results are observations, not adoption.',
+    'publish_physical': 'plan_path: import an external report on a frozen plan only. A mapped tool already publishes evidence. Do not republish its reports.',
+    'tool': 'name from available_tools. A tool_evidence mapping publishes results automatically. Review evidence_publication then report or correct the problem. No arbitrary argv or adoption.',
     'ask': 'to_bot_id, question, evidence (state/task/message IDs). Creates a read-only response task. Optional memory_id requests independent evidence-based checking of a shared lesson by a different Bot/principal from you and its author. Then finish waiting.',
     'resolve': 'message_id, reason, evidence. Only the question author resolves its blocker after reading the answer.',
-    'decision': 'verdict (authorize/revise/select/continue/stop/escalate), targets (task IDs), rationale, evidence, alternatives, conditions. Records your judgment, never grants access.',
+    'decision': 'verdict (authorize/revise/select/continue/stop/escalate), targets (task IDs), rationale, evidence, alternatives, conditions. Select the completed task IDs of exactly the shared changes you want before integrating. Reselect to change that choice before applying. A decision never grants access.',
     'remember': 'observation, applicability, limitations, evidence, used_memories. Save scoped provisional experience.',
     'working_state': 'version (current working_state.note.version or 0), focus, next_steps, commitments, unknowns, watch_paths, watch_tasks, due_at (UTC epoch milliseconds or null). Update ongoing commitments at meaningful boundaries. These are hypotheses, not requirements or permission. Watches alone do not authorize new tasks; owner standing delegation is separate.',
     'experience_use': 'Mid-task receipt: memory_id, action_ids, change, condition_check. Prefer finish.experience_uses when finishing; avoid a separate bookkeeping turn. Link a non-rejected planned memory to actual saved actions from this attempt. Never invent actions or claim causality from success alone.',
     'team': 'configuration for propose_bot_team: session_id,organization_id,lead_bot_id,goal,acceptance,members,rationale. Members specify bot_id,name,parent_bot_id,principal_id,profile,write_scope,can_assign,can_integrate. Proposes only; human activates. Existing principal privileges cannot be expanded.',
-    'stop': 'task_id, reason. Cancels a task you manage; it does not cancel its children automatically.',
-    'finish': 'summary, rationale, unverified, status (completed/waiting/blocked/failed), assignments, integrate_changes, edits. For a requested experience check, a completed report must include experience_check: {verdict (supported_for_scope/contradicted/inconclusive),reason,action_ids}. Cite actual check actions; do not claim physical proof. Optional experience_uses: [{memory_id,action_ids,change,condition_check}] records actual experience use atomically with this report, without another turn. Use []/null or omit if none; retrieval alone is not use. Link non-rejected planned memories and actual saved action IDs from this attempt, explain the change and applicability check. Do not duplicate already recorded links. Use edits=[]; edit action saves intermediate work. Assignments: bot_id,state_id,kind (plan/develop/verify/integrate/report),title,completion,write_scope,dependencies,after_tasks, optional candidate_id and requirement_refs (explicit requirement/revision pairs; [] means exploration). Omitted child references inherit the parent task. Managers choose assignments; candidate tags isolate alternatives. Do not finish completed with unresolved blocking questions.'}
+    'stop': 'task_id, reason, optional include_descendants:true to also cancel subordinate tasks. Default stops only this task. Consultations are separate. Running external effects may still need reconciliation.',
+    'finish': 'summary, rationale, unverified, status (completed/waiting/blocked/failed), assignments, integrate_changes, edits. For a requested experience check, a completed report must include experience_check: {verdict (supported_for_scope/contradicted/inconclusive),reason,action_ids}. Cite actual check actions; do not claim physical proof. If task.submission_checks exists, completed requires measured passing evidence. Read submission_review for checked evidence and omissions. Return verification reports via verification_task_id, never another design selection, integration or observation_refs. Cite verification_task_id from a completed direct verify child on your exact output, with only the declared reports changed. For independent checks delegate to a distinct Bot and principal. Keep independent on the manager only. The direct verifier runs the tool itself. Omit submission_checks on this verify assignment or set independent=false on its own checks. Other work may return unverified. Optional experience_uses: [{memory_id,action_ids,change,condition_check}] records actual experience use atomically with this report, without another turn. Use []/null or omit if none; retrieval alone is not use. Link non-rejected planned memories and actual saved action IDs from this attempt, explain the change and applicability check. Do not duplicate already recorded links. Use edits=[]; edit action saves intermediate work. Assignments: bot_id,state_id,kind (plan/develop/verify/integrate/report),title,completion,write_scope,dependencies,after_tasks, optional input_policy (verify waits for and consumes the exact prerequisite output by default, use order_only to test the original baseline, other tasks default order_only, use_output requires a shared output), candidate_id and requirement_refs (explicit requirement/revision pairs; [] means exploration). Omitted child references inherit the parent task. Managers choose assignments; candidate tags isolate alternatives. Do not finish completed with unresolved blocking questions.'}
 
 
 FACTORY_ACTIONS = {
@@ -77,7 +78,8 @@ def _schema(properties, required=None):
 
 def action_schemas(production=False):
     # Build from the authoritative contracts, not hand-maintained prose alone.
-    schemas = {'finish': BOT_ANSWER, 'inspect_json': INSPECT_JSON_SCHEMA, 'observe': OBSERVE_SCHEMA,
+    schemas = {'apply_observation': crew_transfer.APPLY, 'finish': BOT_ANSWER, 'inspect_json': INSPECT_JSON_SCHEMA, 'observe': OBSERVE_SCHEMA,
+        'stop': _schema({'task_id': S, 'reason': S, 'include_descendants': {'type':'boolean'}}, ['task_id','reason']),
         'plan_verification': VERIFICATION_SCHEMA,
         'edit': _schema({'path': S, 'content': {'type': 'string'}, 'expected_hash': S}),
         'replace': _schema({'path': S, 'expected_hash': S, 'old_text': S, 'new_text': {'type': 'string'}}),
@@ -150,10 +152,8 @@ def _tool(client, ref, config, args, workspace, step, scope, zone):
     tools = config.get('local_tools', {})
     require(args['name'] in tools, 'scope_denied', 'Tool not in the owner-approved environment')
     command = tools[args['name']]
-    require(set(command) == {'argv', 'timeout_seconds'} and isinstance(command['argv'], list)
-            and command['argv'] and all(isinstance(x, str) for x in command['argv'])
-            and type(command['timeout_seconds']) is int and 1 <= command['timeout_seconds'] <= 7200,
-            'invalid_input', 'Invalid installed tool declaration')
+    from .crew_capabilities import validate_command
+    validate_command(command)
     scratch = step/'scratch'
     from .bot_execution import safe_fingerprint
     safe_fingerprint(workspace)
@@ -219,8 +219,10 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
     if action == 'observe':
         return observe(args, action_schemas(), lambda kind, request:
             _execute(client, context, ref, config, kind, request, workspace, step, key))
-    require(context['task'].get('studio_mode') != 'ask' or action not in {'propose_requirements','integrate','edit','replace','tool','publish_physical','team','stop','issue_open','issue_review'},
+    require(context['task'].get('studio_mode') != 'ask' or action not in {'apply_observation','propose_requirements','integrate','edit','replace','tool','publish_physical','team','stop','issue_open','issue_review'},
             'scope_denied', 'Ask cannot edit, execute tools or change team work')
+    if action == 'apply_observation':
+        return crew_transfer.apply(context, workspace, args)
     if action == 'integrate':
         from .bot_execution import safe_fingerprint
         expected = digest({name: info['hash'] for name, info in context['development']['manifest'].items()})
@@ -229,6 +231,24 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
         return _api_effect(client, 'integrate_bot_task', {**args, **ref}, step, key)
     if action == 'publish_physical':
         validate(args, _schema({'plan_path': S}))
+        from .bot_execution import safe_fingerprint
+        # Re-importing automatically published bytes would remove the link to
+        # execution or upgrade a stale report. Return the exact receipt instead.
+        if any(mapping['plan_path'] == args['plan_path'] for mapping in config.get('tool_evidence', {}).values()):
+            current = context['development']
+            expected = digest({p:item['hash'] for p,item in current['manifest'].items()})
+            # Recent action receipts are ordered newest first.
+            for entry in context.get('actions', []):
+                if (entry['kind'] != 'tool_evidence' or entry['attempt'] != context['task']['attempt']
+                        or entry['details'].get('plan_path') != args['plan_path']):
+                    continue
+                publication = entry['details'].get('result', {}).get('evidence_publication')
+                if (publication and publication['state_id'] == current['state']['id']
+                        and safe_fingerprint(workspace) == expected):
+                    return {'already_published':True, 'evidence_publication':publication}
+                break
+            require(False, 'evidence_required',
+                    'Run the mapped tool on this version. Its result is published automatically.')
         from .hardware import publish_bot
         return publish_bot(client, ref['task_id'], ref['fence'], workspace, args['plan_path'], key)
     if action == 'context': return _context_value(context, args)
@@ -248,6 +268,9 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
         other = client.call('get_bot_task', {'task_id':task_id})
         require(other['task']['session_id'] == context['task']['session_id'], 'scope_denied', 'Inspect this project only')
         request = {k:v for k,v in args.items() if k not in {'pointer','offset','page_hash'}} | {'task_id':task_id}
+        cutoff, sep, _ = args.get('page_hash','').partition(':')
+        if sep and 0 < len(cutoff) <= 19 and cutoff.isascii() and cutoff.isdigit():
+            request.setdefault('through_seq', int(cutoff))
         request['limit'] = min(request.get('limit',10),30)
         records = client.call('get_bot_records', request)
         return inspect_records(records, other['task'], {**args, **request}, _context_value)
@@ -309,11 +332,12 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
         require(not set(args) & set(ref), 'invalid_input', 'Runtime supplies task identity')
         return _api_effect(client, 'propose_bot_team', {**args, **ref}, step, key)
     if action == 'stop':
-        validate(args, _schema({'task_id': S, 'reason': S}))
+        validate(args, action_schemas()['stop'])
         target = client.call('get_bot_task', {'task_id': args['task_id']})['task']
         require(target['id'] != ref['task_id'], 'invalid_input', 'Finish your own task with a report')
         return _api_effect(client, 'stop_bot_task', {**ref, 'target_task_id': target['id'],
-            'version': target['version'], 'reason': args['reason']}, step, key)
+            'version': target['version'], 'reason': args['reason'],
+            'include_descendants':args.get('include_descendants', False)}, step, key)
     raise Fault('invalid_input', 'Unknown action')
 
 
@@ -405,11 +429,19 @@ def _publish_tool_evidence(client, ref, config, workspace, saved, marker, key):
 
 def action_input(full, workspace, config, last_result, number):
     from .bot_execution import _input, _fit_optional_previews
+    from .crew_capabilities import validate_runtime
+    # Bound private configuration before creating its public projection. Never
+    # pass argv (possibly containing paths or local secrets) to inference.
+    require(len(canonical(config.get('local_tools', {})).encode()) <= 480000, 'context_limit',
+            'Tool configuration exceeds budget')
+    validate_runtime(config)
     context = _input(full, workspace)
     production = bool(full.get('production') and full['task'].get('studio_mode') != 'ask'
                       and not full['task'].get('reply_request_id'))
     context.update(action_guide={**GUIDE, **(FACTORY_GUIDE if production else {})}, action_schemas=action_schemas(production),
-        available_tools=config.get('local_tools', {}), tool_evidence=config.get('tool_evidence', {}),
+        available_tools={name:{'timeout_seconds':tool['timeout_seconds']}
+                         for name,tool in config.get('local_tools', {}).items()},
+        tool_evidence=config.get('tool_evidence', {}),
         last_result=result_preview(last_result), round=number,
         instruction=context['instruction'] + ' Choose ONE action each turn; put its JSON object in arguments_json. '
         'Use observe to fetch up to four independent observations in one turn. '
@@ -438,8 +470,23 @@ def run_actions(client, initial, ref, infer, config, root):
         marker = step/'action.json'; saved = json.loads(marker.read_text()) if marker.exists() else None
         with span(step, 'context'):
             full = client.call('refresh_bot_task', ref)
+        if saved and saved['phase'] == 'stale':
+            # A restart between invalidation and cursor advancement must never
+            # submit the discarded action or repeat an old learning plan.
+            state.update(next=number+1, last_result=saved['result'])
+            persist(state_path, state)
+            continue
         if saved is None:
             input_path = step/'input.json'
+            # Reconcile an interrupted inference against its exact old input.
+            # Only an untouched step can start a fresh planning journal.
+            if full.get('replan_required') and not input_path.exists():
+                from .bot_learning_runtime import plan_task
+                with span(step, 'reassess'):
+                    context = action_input(full, workspace, config, state['last_result'], number)
+                    plan_task(client, ref, context, infer, step/'learning',
+                              mode=config.get('learning_mode', 'always'), replan=full['replan_required'])
+                    full = client.call('refresh_bot_task', ref)
             with span(step, 'context'):
                 context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
             persist(input_path, context)
@@ -473,7 +520,7 @@ def run_actions(client, initial, ref, infer, config, root):
             persist(marker, saved)
             state.update(next=number+1, last_result=saved['result']); persist(state_path, state); continue
         if saved['phase'] == 'prepared':
-            try: client.call('check_bot_task', ref)
+            try: client.call('check_bot_task', {**ref, 'before_action': True})
             except Fault as exc:
                 if exc.code != 'stale_basis': raise
                 saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
@@ -496,7 +543,14 @@ def run_actions(client, initial, ref, infer, config, root):
                         result = _execute(client, full, ref, config, action, args, workspace, step, key)
                     saved.update(phase='completed', result=result); persist(marker, saved)
             except (Fault, FileNotFoundError) as exc:
-                if isinstance(exc, Fault) and exc.code not in {'invalid_input', 'scope_denied', 'not_found',
+                if isinstance(exc, Fault) and exc.code == 'stale_basis' and exc.details.get('previous_plan_id'):
+                    saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
+                    persist(marker, saved)
+                    state.update(next=number+1, last_result=saved['result']); persist(state_path, state)
+                    continue
+                changed_page = (action == 'records' and isinstance(exc, Fault)
+                                and exc.code == 'stale_basis' and exc.details.get('history_page_changed'))
+                if isinstance(exc, Fault) and not changed_page and exc.code not in {'invalid_input', 'scope_denied', 'not_found',
                     'dependency_pending', 'evidence_required', 'conflict', 'invalid_state', 'capture_incomplete',
                     'sandbox_unavailable', 'reauthorization_required'}: raise
                 saved.update(phase='completed', result={'error': exc.code if isinstance(exc, Fault) else 'invalid_input',
@@ -545,7 +599,13 @@ def run_actions(client, initial, ref, infer, config, root):
             except Fault as exc:
                 # Only definite contract rejections are correction requests. Transport
                 # uncertainty and changed authority/basis must not launch a new turn.
-                if exc.code not in {'invalid_input', 'invalid_state', 'dependency_pending', 'conflict', 'not_found', 'scope_denied'}:
+                if exc.code == 'stale_basis' and exc.details.get('previous_plan_id'):
+                    saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
+                    persist(marker, saved)
+                    state.update(next=number+1, last_result=saved['result']); persist(state_path, state)
+                    continue
+                if exc.code not in {'invalid_input', 'invalid_state', 'dependency_pending', 'conflict', 'not_found',
+                                    'scope_denied', 'evidence_required'}:
                     raise
                 client.call('check_bot_task', ref)
                 saved.update(phase='rejected', result={'error': exc.code, 'message': str(exc)[:500], 'details': exc.details})

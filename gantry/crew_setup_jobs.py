@@ -231,6 +231,11 @@ class CrewSetupJobsMixin:
                 'invalid_input','Preparation must map every role to one distinct principal')
         for role in received:
             original=roles[role['role_id']];identifier(role['principal_id']);public_text(role['name'])
+            if 'capabilities' in role:
+                caps = role['capabilities']
+                require(caps['can_read'] and caps['can_edit'] == bool(original['write_scope'])
+                        and (not caps['can_record_evidence'] or caps['can_edit'] and caps['can_run_tools']),
+                        'scope_denied','Capabilities do not match the proposed role')
             principal=s['principals'].get(role['principal_id'])
             require(not principal or (principal.get('enabled',True) and principal['kind']=='agent'
                     and 'admin' not in principal['permissions']),

@@ -43,13 +43,9 @@ def prepare(core, s, actor, requester, response, memory_id, con):
 
 
 def correction_links(core, s, task, pin, con):
-    from .bot_learning_recall import authorized_memories
+    from .bot_learning_basis import corrections
     actor = s['principals'][task['principal_id']]
-    memories, cursor = authorized_memories(core, s, actor, task, con)
-    require(not cursor, 'context_limit', 'Lesson correction scan incomplete')
-    return sorted(m['id'] for m in memories.values() if any(
-        pin['memory_id'] in m.get('lesson', {}).get(r, []) or m.get(r) == pin['memory_id']
-        for r in ('supersedes', 'contradicts')))
+    return sorted({r['memory_id'] for r in corrections(core, s, actor, task, pin['memory_id'], con)})
 
 
 def validate(core, s, task, con):

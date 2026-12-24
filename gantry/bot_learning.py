@@ -2,6 +2,7 @@
 import copy
 
 from . import bot_learning_contracts  # Registers API contracts.
+from .bot_learning_basis import captured_inputs, followthrough, plan_staleness
 from .bot_learning_recall import recall, context_basis
 from .model import digest, require, uid
 
@@ -16,14 +17,27 @@ class BotLearningMixin:
             and binding['principal_id'] == memory['principal_id']
             and s['persistent_bots'][binding['bot_id']]['enabled'],
             'unauthorized', 'Memory source binding revoked or reassigned')
+        author = self._dev_get(s, 'principals', memory['principal_id'])
+        require(author.get('enabled', True) and (author.get('expires_at') is None or self.clock() < author['expires_at']),
+                'unauthorized', 'Memory author revoked or expired')
         own = memory.get('bot_id') == bot['id'] and self._binding_access(s, actor, binding)
         shared = digest([org['id'], memory_id]) in s.get('organization_memories', {})
         require(own or shared, 'unauthorized', 'Memory is not shared with this Bot')
         return memory
 
+    def _learning_guard(self, s, actor, task, con):
+        stale = plan_staleness(self, s, actor, task, con)
+        require(not stale, 'stale_basis', 'Experience changed since planning. Reassess before continuing.', **(stale or {}))
+
     def cmd_prepare_bot_learning(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
         limit = min(a.get('limit', 20), 40)
+        reassess = plan_staleness(self, s, actor, task, con)
+        if reassess:
+            limit = max(limit, len(reassess['memory_ids']))
+        query = {'after': a.get('after', ''), 'limit': limit}
+        if reassess:
+            query['reassess_ids'] = reassess['memory_ids']
         packet = dict(id=uid('bplan'), subject_id=task['bot_id'], task_id=task['id'],
             session_id=task['session_id'], bot_id=task['bot_id'], principal_id=actor['id'],
             attempt=task['attempt'], status='pending', stamp=copy.deepcopy(task['stamp']),
@@ -31,8 +45,12 @@ class BotLearningMixin:
             environment_hash=s['bot_runtimes'][task['bot_id']]['environment_hash'],
             requirement_refs=copy.deepcopy(task.get('requirement_refs', [])),
             working_state=copy.deepcopy(self._working_note(s, task['session_id'], task['bot_id'])),
-            query={'after': a.get('after', ''), 'limit': limit},
-            recall=recall(self, s, actor, task, con, a.get('after', ''), limit), created_seq=s['seq']+1)
+            query=query, recall=recall(self, s, actor, task, con, **query), created_seq=s['seq']+1)
+        if task.get('learning_plan_id'):
+            previous = s['bot_learning_plans'][task['learning_plan_id']]
+            if previous['attempt'] == task['attempt']:
+                packet['replaces_plan_id'] = previous['id']
+                packet['reassessment'] = reassess
         if a.get('compact'): packet['compact'] = True
         return self._dev_save(s, fx, 'bot_learning_plans', packet)
 
@@ -55,6 +73,9 @@ class BotLearningMixin:
         require(packet['task_id'] == task['id'] and packet['attempt'] == task['attempt'] and
             packet['principal_id'] == actor['id'], 'unauthorized', 'Plan belongs to another executor or attempt')
         require(packet['status'] == 'pending', 'stale_basis', 'Plan is already immutable')
+        active = s['bot_learning_plans'].get(task.get('learning_plan_id')) if task.get('learning_plan_id') else None
+        expected = active['id'] if active and active['attempt'] == task['attempt'] else None
+        require(packet.get('replaces_plan_id') == expected, 'stale_basis', 'A newer plan has been accepted')
         require(packet['stamp'] == task['stamp'] and packet['state_id'] == task.get('output_state', task['state_id']),
                 'stale_basis', 'Planning inputs changed')
         # Revoked source access is not an invitation to silently drop that source
@@ -64,8 +85,11 @@ class BotLearningMixin:
         require(packet.get('working_state') == self._working_note(s, task['session_id'], task['bot_id']),
                 'stale_basis', 'Working commitments changed; prepare a new plan',
                 replan_reason='working_context_changed')
+        if expected:
+            require(packet.get('reassessment') == plan_staleness(self, s, actor, task, con),
+                    'stale_basis', 'The previous plan received another correction', replan_reason='experience_changed')
         current = recall(self, s, actor, task, con, **packet['query'])
-        require(current == packet['recall'], 'stale_basis', 'Experience changed; prepare a new plan',
+        require(current['source_digest'] == packet['recall']['source_digest'], 'stale_basis', 'Experience changed; prepare a new plan',
                 replan_reason='experience_changed')
         available = {m['id']: m for m in current['items']}
         seen = set()
@@ -144,16 +168,31 @@ class BotLearningMixin:
         uses = self._learning_observations(s, record, con, 'bot_learning_uses')
         visible_evidence = [task['id'], plan['id'], record['report_record']['state_id']]
         visible_evidence.extend(v['id'] for v in observations + uses)
+        state = s['dev_states'][record['report_record']['state_id']]
+        manifest = self._manifest(s, state['snapshot'])
+        # Bounded metadata, never file bodies. A missing entry in a truncated
+        # page is not evidence that the file is absent from the state.
+        saved_paths = [{'path': p, 'hash': manifest[p]['hash']} for p in sorted(manifest)[:200]]
         return {**copy.deepcopy(record), 'plan': copy.deepcopy(plan),
             'task': {'id': task['id'], 'title': task['title'], 'completion': task['completion']},
             'evidence_rules': {'planning_intent_id': plan['id'], 'executor_report_task_id': task['id'],
                 'saved_state_id': record['report_record']['state_id'],
+                'saved_paths': saved_paths, 'saved_paths_total': len(manifest),
+                'saved_paths_truncated': len(manifest) > len(saved_paths),
+                'path_rules': 'lesson.paths must exist in this saved state and become hash-bound inputs. '
+                    'For planned or uncaptured files, use unresolved_paths with status and reason; these are not evidence. '
+                    'A truncated manifest does not establish absence. Omit paths you have not confirmed; '
+                    'record uncertainty in unknowns rather than inventing files or claiming verification.',
                 'visible_evidence_ids': sorted({v for v in visible_evidence if v}),
                 'not_evidence': 'Nested assessment IDs, requirement IDs, Bot IDs and this reflection ID are not observation citations.',
                 'observations': 'Same-attempt action, decision and experience-use IDs before this report; output_artifact IDs linked by those tool receipts',
                 'limits': 'Plans are intent; states are saved bytes; reports and use links are executor claims. None establishes physical correctness.'},
             'observations': observations,
             'experience_actions': uses,
+            'plan_followthrough': followthrough(s, task, record, plan, uses),
+            'correction_rules': {
+                'supersedes': [m['id'] for m in plan['recall']['items'] if m.get('bot_id') == task['bot_id']],
+                'contradicts': [m['id'] for m in plan['recall']['items']]},
             'feedback_rules': {'eligible_memory_ids': [d['memory_id'] for d in plan['output']['decisions'] if d['use'] != 'reject'],
                 'limits': 'Each eligible memory at most once. Reject memories are ineligible; usefulness is not causal proof.'},
             'observations_coverage': 'At most 20 action and 40 experience-use receipts from this attempt before its report; get_bot_records pages full history'}
@@ -175,7 +214,14 @@ class BotLearningMixin:
         team = {'session_id': task['session_id'], 'version': s['bot_projects'][task['session_id']]['version']}
         lesson_keys = [digest(v) for v in a['output']['lessons']]
         require(len(lesson_keys) == len(set(lesson_keys)), 'invalid_input', 'Do not duplicate a lesson in one reflection')
+        state = s['dev_states'][record['report_record']['state_id']]
+        manifest = self._manifest(s, state['snapshot'])
         for lesson in a['output']['lessons']:
+            unresolved = [v['path'] for v in (lesson.get('unresolved_paths') or [])]
+            self._dev_paths(unresolved)
+            require(len(unresolved) == len(set(unresolved)), 'invalid_input', 'Use unique unresolved paths')
+            require(not any(p in manifest or p in lesson['paths'] for p in unresolved),
+                'invalid_input', 'Unresolved paths must be absent from the named saved state')
             self._learning_evidence(s, task, record, lesson['evidence'], con)
             for relation in ('supersedes', 'contradicts'):
                 for mid in lesson[relation]:
@@ -183,16 +229,22 @@ class BotLearningMixin:
                     old = self._learning_source(s, actor, task, mid)
                     if relation == 'supersedes':
                         require(old.get('bot_id') == task['bot_id'], 'unauthorized', 'Cannot supersede another Bot memory')
+            capture = {'paths': lesson['paths']}
+            if lesson['kind'] in {'procedure', 'failure'}:
+                source_task = {**task, 'attempt': record['report_record']['attempt']}
+                capture = captured_inputs(self, s, source_task, state['id'], record['created_seq'], con, lesson['paths'])
             memory = self._save_bot_memory(s, fx, team, actor, dict(session_id=task['session_id'], role=b['role'],
                 state_id=record['report_record']['state_id'], visibility='role', observation=lesson['observation'],
                 applicability=lesson['when_to_use'], limitations=lesson['when_not_to_use'] + a['output']['unknowns'],
-                evidence=lesson['evidence'], paths=lesson['paths'], assessment='inconclusive', source='experience_reflection',
+                evidence=lesson['evidence'], **capture, assessment='inconclusive', source='experience_reflection',
                 lesson=copy.deepcopy(lesson), reflection_id=record['id'], requirement_refs=record['requirement_refs'],
                 environment_hash=record['environment_hash'], context_basis=record['context_basis'],
                 self_assessment=copy.deepcopy(a['output'].get('self_assessment')),
                 evidence_status='bot_inferred_hypothesis'))
             memory_ids.append(memory['id'])
             if org.get('share_reflections'): self._bd_share_memory(s, actor, org, memory, fx)
+        uses = self._learning_observations(s, record, con, 'bot_learning_uses')
+        record['plan_followthrough'] = followthrough(s, task, record, plan, uses)
         used = {d['memory_id'] for d in plan['output']['decisions'] if d['use'] != 'reject'}
         for feedback in a['output']['feedback']:
             mid = feedback['memory_id']
@@ -201,6 +253,8 @@ class BotLearningMixin:
             self._dev_save(s, fx, 'bot_experience_feedback', dict(copy.deepcopy(feedback),
                 id=digest([record['id'], mid]), subject_id=mid, reflection_id=record['id'],
                 session_id=record['session_id'], bot_id=record['bot_id'], principal_id=actor['id'],
+                linked_use_ids=record['plan_followthrough']['linked_use_ids'].get(mid, []),
+                report_status=record['report']['status'],
                 created_seq=s['seq']+1, evidence_status='reported_utility_not_causal_proof'))
         record.update(status='completed', version=record['version']+1, output=copy.deepcopy(a['output']),
             memory_ids=memory_ids, completed_seq=s['seq']+1)

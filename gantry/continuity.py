@@ -220,7 +220,7 @@ class ContinuityMixin:
         self._dev_save(s, fx, 'dev_changes', change)
         return {'share': receipt, 'change': change}
 
-    def cmd_integrate_changes(self, s, actor, a, fx, n, con):
+    def cmd_integrate_changes(self, s, actor, a, fx, n, con, *, preview=False):
         target = self._continuity_state(s, actor, a['state_id']); self.allowed(actor, 'work'); self.allowed(actor, 'record')
         d = self._dev_session(s, actor, target['session_id'])
         require(len({x['id'] for x in a['changes']}) == len(a['changes']), 'invalid_input', 'Duplicate change')
@@ -266,16 +266,19 @@ class ContinuityMixin:
             return {'integrated': False, 'conflicts': conflicts, 'basis': target['id'],
                     'changes': a['changes'], 'note': 'No candidate or change head was modified'}
         artifact = self._entry(uid('artifact'), 'artifact_snapshot', d['zone'],
-            {'files': merged, 'capture_scope': 'integrated_saved_manifests',
+            {'files': merged, 'capture_scope': 'comparison' if preview else 'integrated_saved_manifests',
              'missing_dependencies': sorted(set(capture_missing)), 'restorable': True,
              'source': {'states': [target['id']] + [h['id'] for _, h in selected]}}, None)
         self._save_entry(s, fx, artifact)
         unfinished.append('Physical compatibility of combined changes has not been established')
+        inputs = [{'id': c['id'], 'version': c['version'], 'state_id': h['id']} for c, h in selected]
         state = self._save_state(s, fx, n, d, artifact['revision_id'],
             [target['id']] + [h['id'] for _, h in selected], target['hierarchy'], context, a['summary'],
-            {'scope': 'integrated saved files', 'missing': sorted(set(capture_missing))}, sorted(set(unfinished)),
-            integrated_changes=[{'id': c['id'], 'version': c['version'], 'state_id': h['id']} for c, h in selected],
+            {'scope': 'comparison' if preview else 'integrated saved files', 'missing': sorted(set(capture_missing))}, sorted(set(unfinished)),
+            **({'comparison_only': True, 'compared_changes': inputs} if preview else {'integrated_changes': inputs}),
             compatibility='unknown', changed_paths=self._changed(s, target['snapshot'], artifact['revision_id']))
+        if preview:
+            return {'integrated': False, 'comparison_only': True, 'state': state, 'conflicts': [], 'compatibility': 'unknown'}
         for change, _ in selected:
             change.update(sharing='integrated', integrated_into=state['id'], version=change['version']+1)
             self._dev_save(s, fx, 'dev_changes', change)

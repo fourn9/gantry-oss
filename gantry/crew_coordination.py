@@ -2,13 +2,14 @@
 import copy
 
 from .contracts import register, S, A, I
-from .bot_development import PAGE
+from .bot_development import PAGE, FLAG
 from .model import require, uid
 
 REF = {'task_id': S, 'fence': S}
 register('refresh_bot_task', REF, list(REF))
-register('stop_bot_task', {**REF, 'target_task_id': S, 'version': I, 'reason': S}, [*REF, 'target_task_id', 'version', 'reason'])
-register('get_bot_records', {'task_id': S, 'kind': {'enum': ['actions', 'decisions', 'learning_uses']}, **PAGE}, ['task_id', 'kind'])
+register('stop_bot_task', {**REF, 'include_descendants': FLAG, 'target_task_id': S, 'version': I, 'reason': S}, [*REF, 'target_task_id', 'version', 'reason'])
+register('get_bot_records', {'task_id': S, 'kind': {'enum': ['actions', 'decisions', 'learning_uses']},
+    'through_seq': {'type':'integer', 'minimum':0, 'maximum':9223372036854775807}, **PAGE}, ['task_id', 'kind'])
 register('resolve_bot_question', {**REF, 'message_id': S, 'reason': S, 'evidence': A},
          [*REF, 'message_id', 'reason', 'evidence'])
 register('ask_bot', {**REF, 'to_bot_id': S, 'question': S, 'evidence': A, 'memory_id': S},
@@ -30,13 +31,15 @@ class CrewCoordinationMixin:
         target = self._dev_get(s, 'bot_tasks', a['target_task_id'])
         require(target['session_id'] == task['session_id'], 'scope_denied', 'Stop this project only')
         return self.cmd_cancel_bot_task(s, actor, {'task_id': a['target_task_id'], 'version': a['version'],
-            'reason': a['reason'], 'requested_by_bot': task['bot_id']}, fx, n, con)
+            'reason': a['reason'], 'requested_by_bot': task['bot_id'],
+            'include_descendants': a.get('include_descendants', False)}, fx, n, con)
 
     def cmd_resolve_bot_question(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
         message = self._dev_get(s, 'bot_task_messages', a['message_id'])
         require(message['task_id'] == task['id'], 'scope_denied', 'Question belongs to another task')
         result = self.cmd_resolve_bot_message(s, actor, {k: a[k] for k in ('message_id', 'reason', 'evidence')}, fx, n, con)
+        task = self._dev_get(s, 'bot_tasks', task['id'])
         task['stamp'] = self._bd_stamp(s, actor, task, con)
         self._dev_save(s, fx, 'bot_tasks', task)
         return result
@@ -47,13 +50,17 @@ class CrewCoordinationMixin:
         if a['kind'] == 'learning_uses':
             require(self._working_context(s, actor, task) is not None, 'unauthorized', 'Experience links are private to their Bot and owner')
         table = 'bot_' + a['kind']; limit = a.get('limit', 20)
-        rows = con.execute('SELECT id FROM records WHERE collection=? AND subject_id=? AND id>? ORDER BY id LIMIT ?',
-                           (table, task['id'], a.get('after', ''), limit + 1)).fetchall()
+        # The read itself becomes a new action, with an unordered ID. Freeze
+        # membership across pages, but apply current access checks on each read.
+        through = min(a.get('through_seq', s['seq']), s['seq'])
+        rows = con.execute('SELECT id FROM records WHERE collection=? AND subject_id=? AND id>? '
+                           'AND created_seq<=? ORDER BY id LIMIT ?',
+                           (table, task['id'], a.get('after', ''), through, limit + 1)).fetchall()
         values = [self._dev_get(s, table, row[0]) for row in rows[:limit]]
         if table == 'bot_decisions' and task.get('experience_check'):
             values = [self._crew_check_record(s, actor, task, v, con) for v in values]
         if table == 'bot_actions': values = [self._crew_action_view(s, actor, task, v, con) for v in values]
-        return {'items': values,
+        return {'items': values, 'through_seq':through,
                 'next_cursor': rows[limit-1][0] if len(rows) > limit else None}
 
     def _crew_check_record(self, s, actor, task, record, con):
@@ -83,7 +90,12 @@ class CrewCoordinationMixin:
 
 
     def _crew_context(self, s, actor, task, con):
+        from .crew_transfer import response_report
         consultations = [self._dev_get(s, 'bot_task_messages', i) for i in task.get('consultations', [])]
+        for question in consultations:
+            linked = response_report(s, question)
+            if linked:
+                question['response_report'] = linked
         request = self._dev_get(s, 'bot_task_messages', task['reply_request_id']) if task.get('reply_request_id') else None
         return {'consultations': consultations, 'response_request': copy.deepcopy(request),
                 'decisions': [self._crew_check_record(s, actor, task, v, con) for v in self._crew_records(s, con, 'bot_decisions', task['id'])],
@@ -101,10 +113,19 @@ class CrewCoordinationMixin:
                 'stale_basis', 'Authority or inputs changed; create a new assignment')
         task['stamp'] = stamp
         self._dev_save(s, fx, 'bot_tasks', task)
-        return self.cmd_get_bot_task(s, actor, {'task_id': task['id']}, fx, n, con)
+        from .bot_learning_basis import plan_staleness
+        result = self.cmd_get_bot_task(s, actor, {'task_id': task['id']}, fx, n, con)
+        if task.get('submission_checks'):
+            from .bot_submission import review
+            result['submission_review'] = review(self, s, task, result['children'], con)
+        changed = plan_staleness(self, s, actor, task, con)
+        if changed:
+            result['replan_required'] = changed
+        return result
 
     def cmd_ask_bot(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        self._learning_guard(s, actor, task, con)
         require(a['to_bot_id'] != task['bot_id'], 'invalid_input', 'Consult another Bot')
         self._bd_evidence(s, actor, task['session_id'], a['evidence'])
         response = self._bd_assign(s, actor, {'session_id': task['session_id'],
@@ -120,7 +141,7 @@ class CrewCoordinationMixin:
             response['experience_check'] = prepare(self, s, actor, task, response, a['memory_id'], con)
         msg = dict(id=uid('bmessage'), subject_id=task['id'], task_id=task['id'],
             session_id=task['session_id'], from_bot_id=task['bot_id'], to_bot_id=a['to_bot_id'],
-            principal_id=actor['id'], body=a['question'], kind='question', blocking=True,
+            principal_id=actor['id'], attempt=task['attempt'], body=a['question'], kind='question', blocking=True,
             evidence=a['evidence'], status='open', response_task_id=response['id'], created_seq=s['seq'] + 1)
         self._dev_save(s, fx, 'bot_task_messages', msg)
         self._inherit_continuation(task, response)
@@ -137,22 +158,31 @@ class CrewCoordinationMixin:
         request = self._dev_get(s, 'bot_task_messages', mid)
         if request['status'] != 'open': return
         source = self._dev_get(s, 'bot_tasks', request['task_id'])
-        report = task['reports'][-1]['report'] if task['reports'] else {'summary': task.get('cancellation', task['status'])}
-        answer = dict(id=uid('bmessage'), subject_id=source['id'], task_id=source['id'],
-            session_id=source['session_id'], from_bot_id=task['bot_id'], to_bot_id=source['bot_id'],
-            principal_id=task['principal_id'], body=report['summary'], kind='answer', blocking=False,
-            reply_to=mid, evidence=[task['id']], status='open', created_seq=s['seq'] + 1)
-        self._dev_save(s, fx, 'bot_task_messages', answer)
-        request.update(status='answered', answer_id=answer['id']); self._dev_save(s, fx, 'bot_task_messages', request)
+        answered = task['status'] == 'completed'
+        cancelled = task['status'] == 'cancelled'
+        reason = task['cancellation'] if cancelled else task['reports'][-1]['report']['summary']
+        request['outcome'] = {'status':task['status'], 'answered':answered, 'reason':reason,
+                              'actor':task['cancelled_by'] if cancelled else task['principal_id']}
+        if answered:
+            answer = dict(id=uid('bmessage'), subject_id=source['id'], task_id=source['id'],
+                session_id=source['session_id'], from_bot_id=task['bot_id'], to_bot_id=source['bot_id'],
+                principal_id=task['principal_id'], body=reason, kind='answer', blocking=False,
+                reply_to=mid, evidence=[task['id']], status='open', created_seq=s['seq'] + 1)
+            self._dev_save(s, fx, 'bot_task_messages', answer)
+            request.update(status='answered', answer_id=answer['id'])
+        else:
+            request['status'] = task['status']
+        self._dev_save(s, fx, 'bot_task_messages', request)
         source['discussion_version'] += 1
-        if source['status'] == 'waiting':
+        if self._bd_ready(s, source):
             source.update(status='pending', version=source['version'] + 1)
         self._dev_save(s, fx, 'bot_tasks', source)
-        n.append({'type': 'bot_response_ready', 'session_id': source['session_id'],
+        n.append({'type': 'bot_response_ready' if answered else 'bot_consultation_ended', 'session_id': source['session_id'],
                   'target': source['session_id'], 'task_id': source['id']})
 
     def cmd_record_bot_decision(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        self._learning_guard(s, actor, task, con)
         b = self._bd_binding(s, task['session_id'], task['bot_id'])
         self._bd_evidence(s, actor, task['session_id'], a['evidence'])
         targets = []
@@ -165,8 +195,10 @@ class CrewCoordinationMixin:
                             'state_id': target.get('output_state', target['state_id'])})
         decision = dict({k: copy.deepcopy(v) for k, v in a.items() if k != 'fence'},
             id=uid('bdecision'), subject_id=task['id'], session_id=task['session_id'], bot_id=task['bot_id'],
-            principal_id=actor['id'], input_state=task.get('output_state', task['state_id']), target_versions=targets,
+            principal_id=actor['id'], attempt=task['attempt'], input_state=task.get('output_state', task['state_id']), target_versions=targets,
             created_seq=s['seq'] + 1, formal_adoption=False)
+        from .bot_selection import bind
+        bind(self, s, task, decision, fx)
         self._dev_save(s, fx, 'bot_decisions', decision)
         # A decision is not an access grant. Managers apply it through scoped assignments/cancellation.
         return decision
@@ -184,12 +216,8 @@ class CrewCoordinationMixin:
         self._bd_evidence(s, actor, task['session_id'], a['evidence'])
         # Validate reuse against authorized memory retrieval, never against caller-supplied text.
         bot, org = self._persistent_identity(s, task['bot_id'])
-        allowed = set(); cursor = None
-        while a['used_memories']:
-            page = self._persistent_memory_page(s, actor, bot, org, {'limit': 100, **({'after': cursor} if cursor else {})}, con)
-            allowed.update(m['id'] for m in page['items']); cursor = page['next_cursor']
-            if not cursor: break
-        require(set(a['used_memories']) <= allowed, 'unauthorized', 'Experience is not readable by this Bot')
+        for mid in a['used_memories']:
+            self._learning_source(s, actor, task, mid)
         b = self._bd_binding(s, task['session_id'], task['bot_id'])
         memory = self._save_bot_memory(s, fx, {'session_id': task['session_id'],
             'version': s['bot_projects'][task['session_id']]['version']}, actor, dict(

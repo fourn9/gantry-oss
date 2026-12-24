@@ -127,3 +127,15 @@
 @media(max-width:620px){.studio-mode .topbar{height:auto;min-height:64px;padding:8px;gap:8px}.studio-mode #breadcrumb{flex:1;min-width:0}.studio-projectbar{flex-wrap:wrap;gap:6px}.studio-projectbar>div{width:100%;font-size:12px}.studio-projectbar>button{margin-left:auto}.studio-mode .topbar-right{margin-left:0}.studio-view-picker select{max-width:130px}.studio-artifactbar,.studio-actions,.studio-mesh-tools,.studio-caption{flex-wrap:wrap}.studio-artifactbar .studio-actions{min-width:0;max-width:100%}.studio-artifactbar select{max-width:190px}.library-item-picker{padding:10px 12px}.library-item-picker label{display:block}.library-item-picker select{width:100%;margin-top:6px}.studio-work-switch{flex-wrap:wrap}.studio-work-switch select{width:100%}.studio-workhead .studio-row{flex-wrap:wrap}.studio-caption{overflow-wrap:anywhere}.studio-threadhead{flex-wrap:wrap}.studio-mode .sidebar{max-width:calc(100vw - 56px)}}
 
 .studio-evidence{min-width:0}.studio-evidence-scroll{overflow:auto}.studio-evidence .studio-checks{table-layout:fixed}.studio-evidence td{vertical-align:top;overflow-wrap:anywhere}.studio-evidence-observation{margin-bottom:8px}.studio-evidence details{margin-top:12px}.studio-evidence ul{overflow-wrap:anywhere}
+
+/* Crew options stay inside the existing Studio dialogs. */
+#dialog .crew-options{margin-block:12px;overflow-wrap:anywhere}
+#dialog .crew-options summary{cursor:pointer;padding-block:6px}
+#dialog .crew-options label,#dialog .crew-schedule-options label{margin-top:12px}
+#dialog .onboarding-consent{display:flex;align-items:start;gap:8px}
+#dialog .onboarding-consent input{width:auto;flex:none}
+#dialog:has([name="cadence"] option[value="one_off"]:checked) .crew-schedule-options,
+#dialog:has([name="cadence"] option[value="watch"]:checked) .crew-interval{display:none}
+#dialog .studio-team-member>div:last-child{justify-content:flex-end}
+#dialog .studio-team-member>div:first-child{flex:1 1 50%}
+@media(max-width:760px){#dialog .studio-team-member>div:last-child{justify-content:flex-start}}

@@ -84,8 +84,8 @@ class BotWorker:
         require(not config.get('personal_continuity') or config.get('workflow') == 'bot_development',
                 'invalid_input', 'Personal continuity belongs to independent Bot development')
         self.client, self.config = client, config
-        from .bot_auto_recovery import policy
-        self.recovery_policy = policy(config)
+        from .crew_capabilities import validate_runtime
+        self.recovery_policy = validate_runtime(config)
         self.bot_id = config['bot_id']
         self.root = Path(journal) / digest(self.bot_id)
         require(not self.root.is_symlink(), 'scope_denied', 'Runtime root must not be a symlink')
@@ -93,6 +93,8 @@ class BotWorker:
         os.chmod(self.root, 0o700)
         self.runtime = None; self.stop = threading.Event(); self.lost = threading.Event(); self.lock = None
         self.restart = threading.Event()
+        self._stop_lock = threading.Lock()
+        self._stopped_fence = None
         # The override exists for deterministic acceptance tests, not exposed in CLI.
         self.infer = infer_fn
         if self.infer is None:
@@ -129,6 +131,7 @@ class BotWorker:
         require(self.runtime and not self.lost.is_set(), 'runtime_offline', 'Reconnect the stopped runtime first')
         self.client.call('heartbeat_bot_runtime', {'bot_id': self.bot_id, 'fence': self.runtime['fence']})
         results = []; after = None
+        recovered = set()
         if self.config.get('workflow') == 'bot_development':
             cursor = None
             while True:
@@ -164,7 +167,10 @@ class BotWorker:
                 if job['status'] != 'pending':
                     if self.recovery_policy and workflow == 'bot_development':
                         from .bot_auto_recovery import recover_held
-                        results.append(recover_held(self, job))
+                        result = recover_held(self, job)
+                        results.append(result)
+                        if result.get('task'):
+                            recovered.add(job['id'])
                     else:
                         results.append({'job_id': job['id'], 'status': 'held', 'reason': 'explicit_recovery_required'})
                     continue
@@ -185,6 +191,15 @@ class BotWorker:
                     results.extend(drain_reflections(self.client, self.bot_id, self.infer, self.root/'learning'))
             after = page['next_cursor']
             if not after: break
+        if self.recovery_policy and self.config.get('experience_learning') and not self.restart.is_set():
+            # A successful recovery can write a report just like fresh work.
+            # Drain its new reflections after assignments, before retrying older
+            # failures. A host stopping after this tick must not miss the report.
+            if recovered and not self.lost.is_set():
+                results.extend(drain_reflections(self.client, self.bot_id, self.infer,
+                                                 self.root/'learning', task_ids=recovered))
+            from .bot_auto_recovery import retry_reflection
+            retry_reflection(self, results)
         persist(self.root/'last-tick.json', {'bot_id': self.bot_id, 'results': results})
         return results
 
@@ -221,11 +236,20 @@ class BotWorker:
         return process_job(self.client, job_id, self.root/'jobs', self.infer,
             self.config.get('cad_python'), self.config.get('verification'), self.runtime['fence'])
 
+    def stop_runtime(self):
+        """The setup host and the worker thread share one durable shutdown."""
+        with self._stop_lock:
+            fence = self.runtime['fence']
+            if fence != self._stopped_fence:
+                self.client.call('stop_bot_runtime', {'bot_id': self.bot_id, 'fence': fence},
+                                 'setup-worker-stop:' + digest([self.bot_id, fence]))
+                self._stopped_fence = fence
+
     def __exit__(self, *args):
         self.stop.set()
         if self.runtime:
             self.thread.join(timeout=1)
-            try: self.client.call('stop_bot_runtime', {'bot_id': self.bot_id, 'fence': self.runtime['fence']})
+            try: self.stop_runtime()
             except Exception as exc:
                 # Preserve an uncertain shutdown without treating the job as complete.
                 persist(self.root/'shutdown.json', {'status': 'lease_expiry_required',

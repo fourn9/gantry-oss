@@ -71,6 +71,7 @@ class BotContinuityMixin:
 
     def cmd_record_bot_learning_use(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        self._learning_guard(s, actor, task, con)
         plan = self._learning_context(s, actor, task)
         require(plan and plan['attempt'] == task['attempt'] and plan['status'] == 'completed',
                 'invalid_input', 'Experience-use annotations are optional and require a completed learning plan for this attempt. '

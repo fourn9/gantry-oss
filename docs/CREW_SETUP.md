@@ -202,6 +202,42 @@ baseline and an online lead runtime. The lead reasons and delegates through the
 existing Bot task system. Import, analysis, preparation and activation never queue
 work automatically. Mentor remains a separate optional service.
 
+### Prepare verification with a customer tool
+
+After configuring a sandboxed tool named `bench`, add the following entries to
+its runtime template. The first entry binds the command to a saved plan.
+The second is an optional, separately reviewed policy for stopped inference
+requests. Omit it to retain manual recovery.
+
+```json
+{
+  "tool_evidence": {"bench": {"plan_path": "physical-plan.json"}},
+  "recovery_policy": {"max_attempts": 1, "cooldown_seconds": 60}
+}
+```
+
+The template needs a matching `local_tools.bench`, its runtime and a supported
+sandbox. Each role needs permission to write every report emitted by a tool
+it uses. A tool mapped to a plan must refresh all required outputs for the
+mapping. Keep independent checks in a plan whose outputs fit the verifier's
+scope. The Setup preview reports reading, editing, tool execution, evidence
+capture and opt-in recovery separately for each role. It checks declarations
+against the saved state without running the command. Confirm the tool with a
+known input before relying on it. An online worker alone does not establish
+that it can produce the necessary evidence.
+
+In Studio, open an assignment on the intended saved state. Expand **Required
+checks · optional**, enter the saved plan path and one check ID per line.
+Include report paths in the permitted edit scope. Select **Require a separate
+verifier and identity** for an independent check. The manager needs permission
+to delegate to an eligible verifier. Ordinary updates may still be shared
+with those fields empty. See [Checked delivery](CREW_VERIFICATION.md#checked-delivery).
+
+Use **Team → Schedule** to distinguish individual assignments from a standing
+watch or routine. Changing the schedule revises the authority for future work.
+Stopping a running assignment and changing its future schedule are separate
+operations. Review the affected tasks before stopping a whole subtree.
+
 ## Recovery and evidence
 
 Preserve the operation directories. Each journal binds the endpoint, actor,

@@ -48,17 +48,34 @@ class HostWorkers:
 
     def _run(self, handle):
         worker = handle['worker']
+        opened = True
         try:
             while not handle['ready'].wait(.1):
                 if handle['done'].is_set(): return
             while not handle['done'].is_set() and not worker.lost.is_set():
                 worker.tick()
+                if worker.recovery_policy and worker.restart.is_set():
+                    # The journal has a confirmed inference stop. Recovery needs
+                    # a new runtime lease and must preserve the original budget.
+                    # Serialize replacement with explicit stop and setup reuse.
+                    with self.lock:
+                        if (handle['done'].is_set() or worker.lost.is_set()
+                                or self.workers.get(worker.bot_id) is not handle):
+                            break
+                        opened = False
+                        worker.__exit__(None, None, None)
+                        replacement = BotWorker(worker.client, worker.config, self.root, self.infer_fn)
+                        replacement.__enter__()
+                        worker = handle['worker'] = replacement
+                        opened = True
+                    continue
                 if handle['done'].wait(self.interval): break
         except Exception as exc:
             save(worker.root/'host-worker-error.json', {'type': type(exc).__name__, 'message': str(exc)})
         finally:
             handle['done'].set()
-            worker.__exit__(None, None, None)
+            if opened:
+                worker.__exit__(None, None, None)
 
     def _stop(self, handle):
         handle['done'].set()
@@ -66,8 +83,7 @@ class HostWorkers:
         # Fence immediately, even if the provider is still returning. The thread
         # retains its file lock until that invocation exits and cannot submit work.
         try:
-            worker.client.call('stop_bot_runtime', {'bot_id': worker.bot_id, 'fence': worker.runtime['fence']},
-                'setup-worker-stop:'+digest([worker.bot_id, worker.runtime['fence']]))
+            worker.stop_runtime()
         except Fault as exc:
             if exc.code != 'stale_basis': raise
             current = worker.client.call('get_persistent_bot', {'bot_id': worker.bot_id})['runtime']

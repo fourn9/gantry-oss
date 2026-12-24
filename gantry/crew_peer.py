@@ -89,9 +89,12 @@ def inspect_records(records, task, args, paginate):
     # change ID-ordered pages, so refuse stale pages instead of returning another record.
     source = {k:args[k] for k in ('task_id','kind','after','limit') if k in args}
     source.setdefault('limit', 10)
-    page_hash = digest(records)
+    if 'through_seq' in records:
+        source['through_seq'] = records['through_seq']
+    page_hash = (str(records['through_seq']) + ':' if 'through_seq' in records else '') + digest(records)
     require(args.get('page_hash', page_hash) == page_hash, 'stale_basis',
-        'Peer history page changed; repeat records with the same task_id/kind/after/limit without page_hash')
+        'History page changed. Reload records with the same task_id/kind/after/limit without page_hash or through_seq.',
+        history_page_changed=True)
     source['page_hash'] = page_hash
     page = inspect_peer({'task':task, **records}, {'task_id':task['id'],
         'pointer':args.get('pointer','/items'), **({'offset':args['offset']} if 'offset' in args else {})},

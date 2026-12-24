@@ -19,5 +19,11 @@ def pending_inference(directory, journal, config):
         state = json.loads(loop.read_text()) if loop.exists() else {'next': 0}
         step = directory/'actions'/str(state['next'])
         if (step/'action.json').exists(): return None
+        reassess = active_directory(step/'learning')
+        if (reassess/'plan.json').exists():
+            pending = json.loads((reassess/'plan.json').read_text())
+            if 'result' not in pending:
+                model = reassess/'inference'/'model'
+                return model if (model/'inference.json').exists() and 'receipt' not in pending else None
         return step/'model'
     return directory/'model'

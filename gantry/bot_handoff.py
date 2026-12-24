@@ -28,7 +28,7 @@ class BotHandoffMixin:
         require(binding['can_assign'] and self._bd_subordinate(s,binding['bot_id'],task['bot_id']),
                 'unauthorized','Assignment manager authority required')
 
-    def _handoff_target(self,s,task,bid):
+    def _handoff_target(self,s,task,bid,con):
         binding=self._bd_binding(s,task['session_id'],bid); bot,org=self._persistent_identity(s,bid)
         if task.get('studio_request_id'):
             require(s['principals'][binding['principal_id']]['kind']=='agent','unauthorized','Studio handoff requires a dedicated agent identity')
@@ -38,6 +38,12 @@ class BotHandoffMixin:
         if task.get('parent_task_id'):
             parent=s['bot_tasks'][task['parent_task_id']]
             require(self._bd_subordinate(s,parent['bot_id'],bid),'scope_denied','Target is outside the assigning manager subtree')
+            if task['kind']=='verify':
+                from .bot_submission import check_reviewer
+                check_reviewer(s, parent, bid, binding['principal_id'])
+        if task.get('experience_check'):
+            from .bot_experience_checks import validate
+            validate(self, s, {**task,'bot_id':bid,'principal_id':binding['principal_id']}, con)
         return binding
 
     def cmd_request_bot_handoff(self,s,actor,a,fx,n,con):
@@ -45,7 +51,7 @@ class BotHandoffMixin:
         self._handoff_authority(s,actor,task,a.get('requested_by_bot'))
         require(task['version']==a['version'] and task['status'] not in TERMINAL | {'handoff_requested'},
                 'conflict','Task ended, changed or already has a handoff')
-        self._handoff_target(s,task,a['to_bot_id'])
+        self._handoff_target(s,task,a['to_bot_id'],con)
         require(all(s['bot_tasks'][i]['status'] in TERMINAL for i in task['children']),
                 'dependency_pending','Reconcile active child work before transferring the manager')
         require(not any(s['bot_task_messages'][i]['status']!='resolved' for i in task.get('consultations',[])),
@@ -71,11 +77,11 @@ class BotHandoffMixin:
             summary=a['summary'],unfinished=a['unfinished'],stopped_by=actor['id'],confirm_stopped=a['confirm_stopped'])
         return self._dev_save(s,fx,'bot_handoffs',h)
 
-    def _handoff_accept_authority(self,s,actor,h):
+    def _handoff_accept_authority(self,s,actor,h,con):
         task=s['bot_tasks'][h['task_id']]; principal=s['principals'].get(h['author'])
         require(principal and principal.get('enabled',True),'unauthorized','Original delegator revoked')
         self._handoff_authority(s,principal,task,h.get('requested_by_bot'))
-        binding=self._handoff_target(s,task,h['to_bot_id'])
+        binding=self._handoff_target(s,task,h['to_bot_id'],con)
         require(binding['principal_id']==actor['id'],'unauthorized','Only target executor can accept')
         d=self._dev_session(s,actor,h['session_id'])
         require(task['generation']==d['generation'] and not stale_refs(s,task.get('requirement_refs',[])),
@@ -84,21 +90,33 @@ class BotHandoffMixin:
     def cmd_accept_bot_handoff(self,s,actor,a,fx,n,con):
         h=self._dev_get(s,'bot_handoffs',a['handoff_id']); self._dev_session(s,actor,h['session_id'])
         require(h['version']==a['version'] and h['phase']=='ready','invalid_state','Source must acknowledge stopping first')
-        self._handoff_accept_authority(s,actor,h)
+        self._handoff_accept_authority(s,actor,h,con)
         self._runtime_fence(s,actor,h['to_bot_id'],a['runtime_fence'],con)
         old=s['bot_tasks'][h['task_id']]
         require(old['status']=='handoff_requested','invalid_state','Source task changed')
         data={k:copy.deepcopy(old[k]) for k in ('session_id','kind','title','completion','write_scope','dependencies','after_tasks','requirement_refs')}
+        data['input_policy'] = old.get('input_policy', 'order_only')
         data.update(bot_id=h['to_bot_id'],state_id=h['state_id'], issue_ids=copy.deepcopy(old.get('issue_ids', [])))
+        # A delegated check is against the manager's exact version. Preserve
+        # old measurements in the handoff, but the successor must run its own
+        # check on that version. An ordinary design transfer resumes the draft.
+        if (old.get('output_state') and old['kind']=='verify' and old.get('parent_task_id')
+                and s['bot_tasks'][old['parent_task_id']].get('submission_checks')):
+            data['state_id'] = h['restart_state_id'] = old['state_id']
+        if old.get('submission_checks'):
+            data['submission_checks'] = copy.deepcopy(old['submission_checks'])
         if old.get('candidate_id'): data['candidate_id']=old['candidate_id']
         new=self._bd_assign(s,actor,data,fx,n,con,handoff=h)
         successor=s['bot_tasks'][new['id']]
+        require(old.get('submission_plan') == successor.get('submission_plan'), 'stale_basis', 'Acceptance changed during handoff')
         successor['handoff_from']=h['id']
-        for k in ('studio_request_id','studio_mode','parent_task_id','reply_request_id'):
+        for k in ('studio_request_id','studio_mode','parent_task_id','reply_request_id','selection_id','integration',
+                  'input_sources','assigned_state_id','experience_check'):
             if k in old: successor[k]=old[k]
         successor['children']=copy.deepcopy(old['children'])
         successor['predecessor_task_ids']=old.get('predecessor_task_ids',[])+[old['id']]
-        self._handoff_candidate(s,actor,old,successor,h,fx,n,con)
+        if not h.get('restart_state_id'):
+            self._handoff_candidate(s,actor,old,successor,h,fx,n,con)
         self._inherit_continuation(old,successor)
         self._dev_save(s,fx,'bot_tasks',successor)
         if old.get('parent_task_id'):
@@ -114,6 +132,8 @@ class BotHandoffMixin:
             self._dev_save(s,fx,'studio_bot_requests',request)
         old.update(status='cancelled',cancellation='Acknowledged handoff',version=old['version']+1,successor_task_id=new['id'])
         self._dev_save(s,fx,'bot_tasks',old)
+        from .bot_dependencies import propagate
+        propagate(self, s, old['session_id'], fx, n, con)
         h.update(phase='accepted',version=h['version']+1,accepted_by=actor['id'],successor_task_id=new['id'])
         return self._dev_save(s,fx,'bot_handoffs',h)
 
@@ -121,7 +141,7 @@ class BotHandoffMixin:
         if not old.get('output_state'): return
         source=s['dev_states'][old['output_state']]
         original=s['dev_changes'][old['change_id']]['base_state'] if old.get('change_id') else old['state_id']
-        candidate=self.cmd_begin_change(s,actor,{'state_id':original,'title':old['title'],
+        candidate=self._bd_begin_change(s,actor,successor,{'state_id':original,'title':old['title'],
             'purpose':'Continue acknowledged handoff '+h['id'],'write_scope':old['write_scope'],
             'dependencies':old['dependencies'],'assignee':actor['id'],'requirement_refs':old.get('requirement_refs',[])},fx,n,con)
         saved=self.cmd_checkpoint_change(s,actor,{'change_id':candidate['id'],'version':candidate['version'],

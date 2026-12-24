@@ -2,6 +2,30 @@ from test_bot_learning import BotLearningTests
 
 
 class ExperienceCheckTests(BotLearningTests):
+    def test_transfer_preserves_independence_and_original_review_obligation(self):
+        task = self.task('designer', title='Clamp route')
+        with self.worker('designer') as author:
+            ref = self.claimed(author,task)
+            memory = self.seed(ref)
+            check = self.request(ref,memory)['response_task']
+        def handover(to):
+            return self.owner.call('request_bot_handoff', {'task_id':check['id'],'version':check['version'],
+                'to_bot_id':to, 'reason':'Rotate reviewers'})
+        self.fault('unauthorized', lambda:handover('designer'))
+        h = handover('mechanical')
+        ack = self.owner.call('acknowledge_bot_handoff', {'handoff_id':h['id'],'version':h['version'],
+            'summary':'Pending','unfinished':['Check applicability'],'confirm_stopped':'Never started'})
+        client = self.clients['mechanical']
+        with self.worker('mechanical') as reviewer:
+            accepted = client.call('accept_bot_handoff',{'handoff_id':h['id'],'version':ack['version'],
+                'runtime_fence':reviewer.runtime['fence']})
+            current = client.call('get_bot_task',{'task_id':accepted['successor_task_id']})
+            self.assertEqual(current['experience_check']['memory']['id'],memory['id'])
+            current_ref = self.claimed(reviewer,current['task'],'mechanical')
+            report = {k:v for k,v in self.answer().items() if k!='edits'}
+            self.fault('invalid_input',lambda:client.call('finish_bot_task',{**current_ref,'report':report}))
+        self.assertTrue(self.owner.call('replay')['matched'])
+
     def request(self, ref, memory, peer='control'):
         return self.clients['designer'].call('ask_bot', {**ref, 'to_bot_id':peer,
             'question':'Check whether this clamp lesson applies to the current state',
