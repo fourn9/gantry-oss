@@ -125,6 +125,14 @@ to hold the membership fixed. The worker's nested `records` reads carry this
 position in the returned opaque `page_hash`. Each page checks permissions again.
 An outdated page prompts a fresh read. It is never permission to replay a tool.
 
+For an authorized shared procedure, the worker may compare a pair of runtime
+names that are exactly the respective Bot IDs. The backend, tool list and full
+configuration digest still have to match the declaration at the original report.
+Distinct custom runtime names (such as two workcells), changed inputs, and
+conflicting evidence still require reassessment. Put operating conditions in
+the environment definition. This comparison applies only to procedure advice.
+Runtime leases and execution receipts always use their original identities.
+
 Ordinary work can still be shared before verification. Neither completion nor
 a passing check adopts a candidate or authorizes physical operations.
 

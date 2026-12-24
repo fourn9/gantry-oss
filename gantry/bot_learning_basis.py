@@ -80,6 +80,24 @@ def captured_inputs(core, s, task, state_id, through, con, explicit=()):
                                    missing=len(missing), inconsistent_checks=inconsistent)}
 
 
+def _same_procedure_runtime(s, task, memory):
+    """Bot IDs can label otherwise identical runtimes. No other aliases are inferred."""
+    source = memory.get('bot_id')
+    target = task['bot_id']
+    if (not source or target == source or memory.get('source') != 'experience_reflection'
+            or (memory.get('lesson') or {}).get('kind') != 'procedure'):
+        return False
+    env = s['bot_runtimes'][target]['environment']
+    definition = env.get('definition', '')
+    if (env['name'] != target or len(definition) != 64
+            or any(c not in '0123456789abcdef' for c in definition)):
+        return False
+    # Compare with the immutable historical declaration. The live source
+    # runtime might have changed since that report. Lease checks still use
+    # the complete, unmodified environment including its name.
+    return digest({**env, 'name':source}) == memory['environment_hash']
+
+
 def conditions(core, s, actor, task, memory, con, manifest, basis, environment, source_cache):
     """The same tests are used to plan and to recheck an accepted plan before acting."""
     from .bot_experience_checks import recalled
@@ -116,7 +134,7 @@ def conditions(core, s, actor, task, memory, con, manifest, basis, environment, 
         flags.append('context_changed')
     if not memory.get('environment_hash'):
         flags.append('environment_not_captured')
-    elif memory['environment_hash'] != environment:
+    elif memory['environment_hash'] != environment and not _same_procedure_runtime(s, task, memory):
         flags.append('environment_changed')
     updates = corrections(core, s, actor, task, memory['id'], con)
     if updates:

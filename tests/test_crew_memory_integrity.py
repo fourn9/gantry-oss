@@ -45,6 +45,40 @@ class CrewMemoryIntegrityTests(unittest.TestCase):
         self.assertIn(mid, list(by_id))
         return by_id[mid]
 
+    def test_shared_procedure_survives_role_label_but_not_a_different_runtime(self):
+        from gantry.bot_worker import environment_manifest
+        c = self.c
+        mid = self.teach()
+        source = environment_manifest(c.configs['designer'])
+        for role, overrides, allowed in (
+                ('control', {}, True),
+                ('mechanical', {'tools':['different rig']}, False),
+                ('lead', {'name':'bench 7'}, False)):
+            with self.subTest(role=role):
+                c.configs[role].update(overrides)
+                declaration = environment_manifest(c.configs[role])
+                self.assertNotEqual(declaration, source)
+                c.owner.call('configure_bot_runtime', {'bot_id':role, 'version':1,
+                    'principal_id':role, 'enabled':True, 'environment':declaration})
+                task = self.task(role)
+                with c.worker(role) as worker:
+                    ref = c.claimed(worker, task, role)
+                    packet = c.clients[role].call('prepare_bot_learning',ref)
+                    item = next(m for m in packet['recall']['items'] if m['id']==mid)
+                    self.assertEqual('environment_changed' not in item['applicability_flags'], allowed)
+                    self.assertEqual('apply' in item['allowed_uses'], allowed)
+                    plan = c.plan_output(packet)
+                    for row in plan['decisions']:
+                        if row['memory_id']==mid: row['use']='apply'
+                    submit = lambda: c.clients[role].call('submit_bot_learning_plan',
+                        {**ref, 'plan_id':packet['id'], 'output':plan})
+                    if allowed:
+                        submit()
+                        self.finish(role,ref,'completed')
+                    else:
+                        c.fault('stale_basis', submit)
+        self.assertTrue(c.owner.call('replay')['matched'])
+
     def test_unrelated_shared_notes_do_not_exhaust_replanning(self):
         c = self.c
         c.configs['designer']['learning_mode'] = 'selective'
