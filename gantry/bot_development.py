@@ -7,6 +7,8 @@ import copy
 
 from .contracts import register, S, A, I
 from .development import in_scope
+from . import bot_selection, bot_dependencies
+from .bot_dependencies import TERMINAL
 from .development_contracts import CAPTURE
 from .continuity_contracts import CONTEXT
 from .model import require, uid, digest
@@ -21,6 +23,7 @@ TASK = {'bot_id': S, 'state_id': S, 'kind': {'enum': ['plan', 'develop', 'verify
 ASSIGNMENT = {'type': 'object', 'properties': TASK, 'required': list(TASK), 'additionalProperties': False}
 # Optional branch label; the task/state IDs remain authoritative identities.
 TASK['candidate_id'] = S
+TASK['input_policy'] = {'enum':['order_only','use_output']}
 TASK['requirement_refs'] = REFS
 TASK['issue_ids'] = {**A, 'maxItems': 40}
 EDIT = {'type': 'object', 'properties': {'path': S, 'content': {'type': 'string'}},
@@ -45,7 +48,7 @@ REPORT['experience_check'] = {'type': ['object', 'null'], 'properties': {
     'required':['verdict','reason','action_ids'], 'additionalProperties':False}
 BOT_ANSWER = {'type': 'object', 'properties': {**REPORT, 'edits': {'type': 'array', 'maxItems': 100, 'items': EDIT}},
               'required': [*REPORT_REQUIRED, 'edits'], 'additionalProperties': False}
-register('integrate_bot_task', {'task_id': S, 'fence': S, 'state_id': S, 'changes': {**REPORT['integrate_changes'], 'minItems': 1}, 'summary': S}, ['task_id','fence','state_id','changes','summary'])
+register('integrate_bot_task', {'task_id': S, 'fence': S, 'state_id': S, 'changes': {**REPORT['integrate_changes'], 'minItems': 1}, 'summary': S, 'preview': FLAG}, ['task_id','fence','state_id','changes','summary'])
 register('propose_bot_requirements', {'task_id': S, 'fence': S, 'links': LINKS, 'summary': S}, ['task_id','fence','links','summary'])
 register('configure_bot_project', {'session_id': S, 'organization_id': S, 'version': VERSION,
     'goal': S, 'acceptance': A, 'lead_bot_id': S, 'enabled': FLAG},
@@ -54,7 +57,7 @@ register('bind_development_bot', {'session_id': S, 'bot_id': S, 'principal_id': 
     'write_scope': A, 'can_assign': FLAG, 'can_integrate': FLAG, 'enabled': FLAG},
     ['session_id', 'bot_id', 'principal_id', 'version', 'write_scope', 'can_assign', 'can_integrate', 'enabled'])
 register('assign_bot_task', {'session_id': S, 'requested_by_bot': S, 'parent_task_id': S, **TASK},
-    ['session_id', *[k for k in TASK if k not in {'candidate_id', 'requirement_refs', 'issue_ids'}]])
+    ['session_id', *ASSIGNMENT['required']])
 register('get_bot_project list_bot_tasks', {'session_id': S, **PAGE}, ['session_id'])
 register('get_bot_task', {'task_id': S}, ['task_id'])
 register('get_bot_requirements', {'task_id': S, **PAGE}, ['task_id'])
@@ -69,16 +72,13 @@ register('finish_bot_task', {'task_id': S, 'fence': S, 'report': {
 register('hold_bot_task', {'task_id': S, 'fence': S, 'reason': S}, ['task_id', 'fence', 'reason'])
 register('recover_bot_task', {'task_id': S, 'version': I, 'runtime_fence': S, 'confirm_stopped': S},
     ['task_id', 'version', 'runtime_fence', 'confirm_stopped'])
-register('cancel_bot_task', {'task_id': S, 'requested_by_bot': S, 'version': I, 'reason': S},
+register('cancel_bot_task', {'task_id': S, 'include_descendants': FLAG, 'requested_by_bot': S, 'version': I, 'reason': S},
     ['task_id', 'version', 'reason'])
 register('send_bot_message', {'task_id': S, 'from_bot_id': S, 'body': S,
     'kind': {'enum': ['question', 'answer', 'objection', 'dependency', 'handoff', 'report']},
     'blocking': FLAG, 'reply_to': S, 'evidence': A},
     ['task_id', 'from_bot_id', 'body', 'kind', 'blocking', 'evidence'])
 register('resolve_bot_message', {'message_id': S, 'reason': S, 'evidence': A}, ['message_id', 'reason', 'evidence'])
-
-TERMINAL = {'completed', 'failed', 'blocked', 'cancelled'}
-
 
 def _fixed_context(context):
     """Evidence may advance; assignment premises require reassessment."""
@@ -199,6 +199,11 @@ class BotDevelopmentMixin:
                 'scope_denied', 'Task exceeds delegated scope')
         manifest = self._manifest(s, state['snapshot'])
         require(set(a['dependencies']) <= set(manifest), 'invalid_input', 'Dependency must exist in the input state')
+        require(len(a['after_tasks']) == len(set(a['after_tasks'])), 'invalid_input', 'Duplicate prerequisite')
+        if a['after_tasks']:
+            a.setdefault('input_policy', 'use_output' if a['kind'] == 'verify' else 'order_only')
+        else:
+            require(a.get('input_policy') != 'use_output', 'invalid_input', 'Choose a prerequisite for use_output')
         for dep in a['after_tasks']:
             other = self._dev_get(s, 'bot_tasks', dep)
             require(other['session_id'] == d['id'], 'scope_denied', 'Cross-project dependency')
@@ -211,6 +216,7 @@ class BotDevelopmentMixin:
             a.setdefault('requirement_refs', copy.deepcopy(old.get('requirement_refs', [])))
             a.setdefault('issue_ids', copy.deepcopy(old.get('issue_ids', [])))
             require(old['session_id'] == d['id'] and old['status'] == 'running', 'invalid_state', 'Parent must be running')
+            bot_dependencies.check_wait(s, old, a['after_tasks'])
             require(not self._bd_subordinate(s, bot['id'], old['bot_id']) or bot['id'] == old['bot_id'],
                     'invalid_input', 'Child work cannot be assigned to a parent manager')
         task = dict(a, id=uid('btask'), workflow='bot_development', subject_id=bot['id'], principal_id=b['principal_id'],
@@ -226,7 +232,10 @@ class BotDevelopmentMixin:
 
     def cmd_assign_bot_task(self, s, actor, a, fx, n, con):
         require(not a.get('parent_task_id'), 'invalid_input', 'Create child work through the fenced parent report')
-        return self._bd_assign(s, actor, a, fx, n, con)
+        task = self._bd_assign(s, actor, a, fx, n, con)
+        if task['after_tasks']:
+            bot_dependencies.propagate(self, s, task['session_id'], fx, n, con)
+        return self._bd_public(s['bot_tasks'][task['id']])
 
     def cmd_get_bot_project(self, s, actor, a, fx, n, con):
         p, d = self._bd_project(s, actor, a['session_id'], active=False)
@@ -257,13 +266,7 @@ class BotDevelopmentMixin:
         rt = self._runtime_fence(s, actor, bot['id'], task['runtime_fence'], con)
         dependencies = []
         for ident in task['after_tasks']:
-            dep = self._dev_get(s, 'bot_tasks', ident); chain=[]; seen=set()
-            while True:
-                require(dep['id'] not in seen,'invalid_state','Cyclic task handoff')
-                seen.add(dep['id']); chain.append([dep['id'],dep['version']])
-                if not dep.get('successor_task_id'): break
-                dep=self._dev_get(s,'bot_tasks',dep['successor_task_id'])
-                require(dep['session_id']==task['session_id'],'scope_denied','Cross-project successor')
+            dep, chain = bot_dependencies.resolve(s, task['session_id'], ident)
             require(dep['status'] == 'completed', 'dependency_pending', 'Required task has not completed')
             require(not stale_refs(s, dep.get('requirement_refs', [])), 'stale_basis', 'Dependency requirements changed; reassess upstream work')
             dependencies.append([ident, chain])
@@ -323,6 +326,9 @@ class BotDevelopmentMixin:
             'baseline_state_id': task['state_id'], 'state_id': task.get('output_state', task['state_id'])}, fx, n, con)
         result['design_assessment']['task_requirement_refs'] = copy.deepcopy(task.get('requirement_refs', []))
         result['candidate_changes'] = candidates
+        result['stop_scope'] = bot_dependencies.stop_scope(s, task)
+        if task.get('selection_id'):
+            result['selection'] = self._dev_get(s, 'bot_decisions', task['selection_id'])
         from .bot_followups import view as followup_view
         result.update(followup_view(s, task))
         result['issues'] = self._issue_context(s, actor, task, con)
@@ -357,6 +363,7 @@ class BotDevelopmentMixin:
         require(sum(t['status'] == 'running' for t in self._bd_task_rows(s, d['id'], con)) < d['max_parallel'],
                 'capacity_pending', 'Delegated concurrency reached')
         require(d['max_executions'] is None or d['used_executions'] < d['max_executions'], 'budget_exhausted', 'Execution allowance reached')
+        bot_dependencies.bind_inputs(self, s, task)
         d['used_executions'] += 1; self._dev_save(s, fx, 'dev_sessions', d)
         task.update(status='running', version=task['version'] + 1, attempt=task['attempt'] + 1, fence=uid('bclaim'))
         self._dev_save(s, fx, 'bot_tasks', task)
@@ -377,6 +384,15 @@ class BotDevelopmentMixin:
             change = self.cmd_begin_change(s, actor, {'state_id': task.get('output_state', task['state_id']), 'title': task['title'],
                 'purpose': task['title'], 'write_scope': task['write_scope'], 'dependencies': task['dependencies'],
                 'assignee': actor['id'], 'requirement_refs': task.get('requirement_refs', [])}, fx, n, con)
+            if task.get('integration') and (task.get('selection_id') or task.get('parent_task_id')
+                                               or task.get('studio_request_id')):
+                # Keep the immutable integrated head as the checkpoint parent.
+                # The shared diff must still include the selected design.
+                origin = s['dev_states'][task['state_id']]
+                before = self._manifest(s, origin['snapshot'])
+                change.update(base_state=origin['id'], dependency_hashes={
+                    p: before[p]['hash'] for p in task['dependencies']})
+                self._dev_save(s, fx, 'dev_changes', change)
             task['change_id'] = change['id']
         change = self._dev_get(s, 'dev_changes', task['change_id'])
         result = self.cmd_checkpoint_change(s, actor, {'change_id': change['id'], 'version': change['version'],
@@ -406,30 +422,67 @@ class BotDevelopmentMixin:
 
     def cmd_integrate_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
+        result = self._bd_integrate(s, actor, task, a, fx, n, con)
+        if result['integrated']:
+            task['version'] += 1
+            self._dev_save(s, fx, 'bot_tasks', task)
+        return {**result, 'task': self._bd_public(task), 'formal_adoption': False}
+
+    def _bd_integrate(self, s, actor, task, a, fx, n, con):
         binding = self._bd_binding(s, task['session_id'], task['bot_id'])
         require(task.get('studio_mode') != 'ask' and binding['can_integrate'],
                 'unauthorized', 'Integration is not delegated to this Bot')
         require(not task.get('output_state'), 'invalid_state',
                 'Integration requires an unedited task; preserve saved edits in a separate change')
         require(a['state_id'] == task['state_id'], 'stale_basis', 'Integration target is not the pinned task input')
+        preview = a.get('preview', False)
+        if not preview:
+            bot_selection.check(s, task, a['changes'])
         for ref in a['changes']:
             change = self._dev_get(s, 'dev_changes', ref['id'])
             require(all(in_scope(path, binding['write_scope']) and in_scope(path, task['write_scope'])
                 for path in self._changed(s, s['dev_states'][change['base_state']]['snapshot'], s['dev_states'][change['head']]['snapshot'])),
                 'scope_denied', 'Integration exceeds delegated write scope')
         result = self.cmd_integrate_changes(s, actor, {'state_id': a['state_id'],
-            'changes': a['changes'], 'summary': a['summary']}, fx, n, con)
-        require(result['integrated'], 'conflict', 'Candidate integration remains unresolved', conflicts=result['conflicts'])
+            'changes': a['changes'], 'summary': a['summary']}, fx, n, con, preview=preview)
+        require(not result['conflicts'], 'conflict', 'Candidate integration remains unresolved', conflicts=result['conflicts'])
         require(_fixed_context(result['state']['context']) == _fixed_context(s['dev_states'][task['state_id']]['context']),
                 'scope_denied', 'Integrated assignment premises changed; select the candidate in a new assignment')
-        task.update(output_state=result['state']['id'], version=task['version']+1)
-        self._dev_save(s, fx, 'bot_tasks', task)
-        return {**result, 'task': self._bd_public(task), 'formal_adoption': False}
+        if not preview:
+            task.update(output_state=result['state']['id'], integration={
+                'state_id': result['state']['id'], 'decision_id': task.get('selection_id'),
+                'changes': result['state']['integrated_changes']})
+        return result
+
+    def _bd_save_candidate(self, s, actor, task, status, fx, n, con):
+        # A parent needs a shareable change even when the subordinate only
+        # integrated. Preserve the actual integration and its provenance.
+        if not (task.get('studio_request_id') or task.get('parent_task_id')):
+            return
+        if task.get('output_state') and not task.get('change_id'):
+            integrated=s['dev_states'][task['output_state']]
+            change=self.cmd_begin_change(s,actor,{'state_id':task['state_id'],'title':task['title']+' · Candidate',
+                'purpose':'Integrated Bot candidate; not formally adopted','write_scope':task['write_scope'],
+                'dependencies':task['dependencies'],'assignee':actor['id'],'requirement_refs':task.get('requirement_refs',[])},fx,n,con)
+            saved=self.cmd_checkpoint_change(s,actor,{'change_id':change['id'],'version':change['version'],
+                'snapshot':integrated['snapshot'],'context':integrated['context'],'summary':integrated['summary'],
+                'rationale':'Candidate from integration '+integrated['id'],'unfinished':integrated['unfinished'],
+                'capture':integrated['capture'],'work_status':{'cancelled':'paused', 'blocked':'paused'}.get(
+                    status,status)},fx,n,con)
+            self.cmd_share_change(s,actor,{'change_id':change['id'],'version':saved['change']['version']},fx,n,con)
+            task.update(change_id=change['id'],integrated_state=integrated['id'],output_state=saved['state']['id'])
+            self._dev_save(s,fx,'bot_tasks',task)
+
+    @staticmethod
+    def _bd_ready(s, task):
+        return (task['status'] == 'waiting'
+                and all(s['bot_tasks'][i]['status'] in TERMINAL for i in task['children'])
+                and not any(s['bot_task_messages'][i]['status'] == 'open' for i in task.get('consultations', [])))
 
     def _bd_wake_parent(self, s, task, fx, n, con):
         if not task.get('parent_task_id'): return
         parent = self._dev_get(s, 'bot_tasks', task['parent_task_id'])
-        if parent['status'] == 'waiting' and all(s['bot_tasks'][i]['status'] in TERMINAL for i in parent['children']):
+        if self._bd_ready(s, parent):
             parent.update(status='pending', version=parent['version'] + 1)
             self._dev_save(s, fx, 'bot_tasks', parent)
             n.append({'type': 'bot_reports_ready', 'session_id': parent['session_id'], 'target': parent['session_id'],
@@ -437,7 +490,8 @@ class BotDevelopmentMixin:
 
     def cmd_finish_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con); self.allowed(actor, 'record')
-        report = copy.deepcopy(a['report']); b = self._bd_binding(s, task['session_id'], task['bot_id'])
+        report = copy.deepcopy(a['report'])
+        b = self._bd_binding(s, task['session_id'], task['bot_id'])
         validate_followups(self, s, actor, task, report)
         require(task.get('studio_mode') != 'ask' or (not report['assignments'] and not report['integrate_changes']),
                 'scope_denied', 'Ask cannot delegate edits or integrate candidates')
@@ -467,23 +521,15 @@ class BotDevelopmentMixin:
         bind_followups(report, assigned)
         outstanding = any(s['bot_tasks'][i]['status'] not in TERMINAL for i in task['children'])
         questions = [s['bot_task_messages'][i] for i in task.get('consultations', [])]
-        require(report['status'] != 'waiting' or outstanding or questions,
-                'invalid_input', 'Waiting requires child work or a consultation')
+        require(report['status'] != 'waiting' or outstanding or any(q['status'] == 'open' for q in questions),
+                'invalid_input', 'Waiting requires unfinished children or an open consultation. Review the returned outcome first')
         if report['integrate_changes']:
-            require(b['can_integrate'], 'unauthorized', 'Integration is not delegated to this Bot')
-            require(not task.get('output_state'), 'invalid_state',
-                    'Use a separate integration task for saved edits or an already integrated candidate')
-            for ref in report['integrate_changes']:
-                change = self._dev_get(s, 'dev_changes', ref['id'])
-                require(all(in_scope(path, b['write_scope']) and in_scope(path, task['write_scope']) for path in self._changed(s,
-                    s['dev_states'][change['base_state']]['snapshot'], s['dev_states'][change['head']]['snapshot'])),
-                    'scope_denied', 'Integration exceeds Bot or task scope')
-            integration = self.cmd_integrate_changes(s, actor, {'state_id': task['state_id'],
+            self._bd_integrate(s, actor, task, {'state_id': task['state_id'],
                 'changes': report['integrate_changes'], 'summary': report['summary']}, fx, n, con)
-            require(integration['integrated'], 'conflict', 'Candidate integration remains unresolved', conflicts=integration['conflicts'])
-            require(_fixed_context(integration['state']['context']) == _fixed_context(s['dev_states'][task['state_id']]['context']),
-                    'scope_denied', 'Integrated assignment premises changed; select the candidate in a new assignment')
-            task['output_state'] = integration['state']['id']
+        if report['status'] == 'completed':
+            bot_selection.check_submission(self, s, task)
+        if report['status'] in TERMINAL:
+            self._bd_save_candidate(s, actor, task, report['status'], fx, n, con)
         if task.get('change_id'):
             change = self._dev_get(s, 'dev_changes', task['change_id'])
             if change['sharing'] == 'local' and change['checkpoints']:
@@ -496,8 +542,6 @@ class BotDevelopmentMixin:
             'baseline_state_id': task['state_id'], 'state_id': task.get('output_state', task['state_id'])}, fx, n, con)
         task['reports'][-1]['design_assessment']['task_requirement_refs'] = copy.deepcopy(task.get('requirement_refs', []))
         task.update(status=report['status'], version=task['version'] + 1); task.pop('fence', None)
-        if task['status'] == 'waiting' and questions and not outstanding and not any(q['status'] == 'open' for q in questions):
-            task['status'] = 'pending'
         self._dev_save(s, fx, 'bot_tasks', task)
         team = {'session_id': task['session_id'], 'version': s['bot_projects'][task['session_id']]['version']}
         state_id = task.get('output_state', task['state_id']); manifest = self._manifest(s, s['dev_states'][state_id]['snapshot'])
@@ -513,7 +557,9 @@ class BotDevelopmentMixin:
         self._bd_wake_parent(s, task, fx, n, con)
         if task['status'] in TERMINAL: self._crew_return_response(s, task, fx, n)
         self._studio_return_bot_report(s, actor, task, fx, n, con)
-        return {'task': self._bd_public(task), 'memory_id': memory['id'], 'formal_adoption': False}
+        if task['status'] in TERMINAL or assigned:
+            bot_dependencies.propagate(self, s, task['session_id'], fx, n, con)
+        return {'task': self._bd_public(s['bot_tasks'][task['id']]), 'memory_id': memory['id'], 'formal_adoption': False}
 
     def _bd_share_memory(self, s, actor, org, memory, fx):
         # Internal helper only (not a registered API).
@@ -548,15 +594,28 @@ class BotDevelopmentMixin:
             b, _, _, _ = self._bd_actor(s, actor, task['session_id'], a.get('requested_by_bot'))
             require(b['can_assign'] and self._bd_subordinate(s, b['bot_id'], task['bot_id']), 'unauthorized', 'Manager authority required')
         require(task['version'] == a['version'] and task['status'] not in TERMINAL, 'conflict', 'Task already ended or changed')
-        if task.get('handoff_id'):
-            h=s['bot_handoffs'][task['handoff_id']]
-            h.update(phase='cancelled',version=h['version']+1)
-            self._dev_save(s,fx,'bot_handoffs',h)
-        task.update(status='cancelled', version=task['version'] + 1, cancellation=a['reason']); task.pop('fence', None)
-        self._dev_save(s, fx, 'bot_tasks', task); self._bd_wake_parent(s, task, fx, n, con)
-        self._crew_return_response(s, task, fx, n)
-        self._studio_return_bot_report(s, actor, task, fx, n, con)
-        return self._bd_public(task)
+        scope = bot_dependencies.stop_scope(s, task)
+        ids = [task['id']] + (scope['descendants'] if a.get('include_descendants') else [])
+        # Check every delegation before revoking any lease, including after a role change.
+        if not self._bd_owner(actor, p):
+            require(all(self._bd_subordinate(s, b['bot_id'], s['bot_tasks'][i]['bot_id']) for i in ids),
+                    'unauthorized', 'A descendant is outside this manager delegation')
+        for ident in ids:
+            item = self._dev_get(s, 'bot_tasks', ident)
+            if item.get('handoff_id'):
+                h = self._dev_get(s, 'bot_handoffs', item['handoff_id'])
+                h.update(phase='cancelled', version=h['version']+1)
+                self._dev_save(s, fx, 'bot_handoffs', h)
+            item.update(status='cancelled', version=item['version']+1, cancellation=a['reason'],
+                        cancelled_by=actor['id'], cancellation_root=task['id'])
+            item.pop('fence', None)
+            self._bd_save_candidate(s, actor, item, 'cancelled', fx, n, con)
+            self._dev_save(s, fx, 'bot_tasks', item)
+            self._bd_wake_parent(s, item, fx, n, con)
+            self._crew_return_response(s, item, fx, n)
+            self._studio_return_bot_report(s, actor, item, fx, n, con)
+        bot_dependencies.propagate(self, s, task['session_id'], fx, n, con)
+        return self._bd_public(s['bot_tasks'][task['id']])
 
     def _bd_evidence(self, s, actor, sid, refs):
         for ref in refs:
@@ -594,9 +653,9 @@ class BotDevelopmentMixin:
                 # stale opinion usable. Preserve that distinction in history.
                 msg['experience_check_resolution'] = {'available': check['available'],
                     'reason': check.get('reason'), 'formal_adoption': False}
-        require(not msg.get('response_task_id') or msg['status'] == 'answered',
+        require(not msg.get('response_task_id') or msg['status'] != 'open',
                 'dependency_pending', 'Read the consultation response before resolving')
-        require(msg['status'] in {'open', 'answered'}, 'conflict', 'Already resolved')
+        require(msg['status'] in {'open', 'answered', 'failed', 'blocked', 'cancelled'}, 'conflict', 'Already resolved')
         msg.update(status='resolved', resolution=a, resolved_by=actor['id'])
         self._dev_save(s, fx, 'bot_task_messages', msg)
         task = self._dev_get(s, 'bot_tasks', msg['task_id']); task['discussion_version'] += 1

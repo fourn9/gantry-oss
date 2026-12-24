@@ -572,6 +572,12 @@
           },
           "type": "array"
         },
+        "input_policy": {
+          "enum": [
+            "order_only",
+            "use_output"
+          ]
+        },
         "intent": {
           "type": "object"
         },
@@ -962,6 +968,9 @@
       "properties": {
         "basis": {
           "type": "object"
+        },
+        "include_descendants": {
+          "type": "boolean"
         },
         "intent": {
           "type": "object"
@@ -5038,6 +5047,12 @@
                     },
                     "type": "array"
                   },
+                  "input_policy": {
+                    "enum": [
+                      "order_only",
+                      "use_output"
+                    ]
+                  },
                   "issue_ids": {
                     "items": {
                       "minLength": 1,
@@ -7051,6 +7066,9 @@
         },
         "intent": {
           "type": "object"
+        },
+        "preview": {
+          "type": "boolean"
         },
         "state_id": {
           "minLength": 1,
@@ -13153,6 +13171,9 @@
         "fence": {
           "minLength": 1,
           "type": "string"
+        },
+        "include_descendants": {
+          "type": "boolean"
         },
         "intent": {
           "type": "object"

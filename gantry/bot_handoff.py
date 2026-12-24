@@ -89,12 +89,14 @@ class BotHandoffMixin:
         old=s['bot_tasks'][h['task_id']]
         require(old['status']=='handoff_requested','invalid_state','Source task changed')
         data={k:copy.deepcopy(old[k]) for k in ('session_id','kind','title','completion','write_scope','dependencies','after_tasks','requirement_refs')}
+        data['input_policy'] = old.get('input_policy', 'order_only')
         data.update(bot_id=h['to_bot_id'],state_id=h['state_id'], issue_ids=copy.deepcopy(old.get('issue_ids', [])))
         if old.get('candidate_id'): data['candidate_id']=old['candidate_id']
         new=self._bd_assign(s,actor,data,fx,n,con,handoff=h)
         successor=s['bot_tasks'][new['id']]
         successor['handoff_from']=h['id']
-        for k in ('studio_request_id','studio_mode','parent_task_id','reply_request_id'):
+        for k in ('studio_request_id','studio_mode','parent_task_id','reply_request_id','selection_id','integration',
+                  'input_sources','assigned_state_id'):
             if k in old: successor[k]=old[k]
         successor['children']=copy.deepcopy(old['children'])
         successor['predecessor_task_ids']=old.get('predecessor_task_ids',[])+[old['id']]
@@ -114,6 +116,8 @@ class BotHandoffMixin:
             self._dev_save(s,fx,'studio_bot_requests',request)
         old.update(status='cancelled',cancellation='Acknowledged handoff',version=old['version']+1,successor_task_id=new['id'])
         self._dev_save(s,fx,'bot_tasks',old)
+        from .bot_dependencies import propagate
+        propagate(self, s, old['session_id'], fx, n, con)
         h.update(phase='accepted',version=h['version']+1,accepted_by=actor['id'],successor_task_id=new['id'])
         return self._dev_save(s,fx,'bot_handoffs',h)
 

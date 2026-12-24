@@ -2,12 +2,12 @@
 import copy
 
 from .contracts import register, S, A, I
-from .bot_development import PAGE
+from .bot_development import PAGE, FLAG
 from .model import require, uid
 
 REF = {'task_id': S, 'fence': S}
 register('refresh_bot_task', REF, list(REF))
-register('stop_bot_task', {**REF, 'target_task_id': S, 'version': I, 'reason': S}, [*REF, 'target_task_id', 'version', 'reason'])
+register('stop_bot_task', {**REF, 'include_descendants': FLAG, 'target_task_id': S, 'version': I, 'reason': S}, [*REF, 'target_task_id', 'version', 'reason'])
 register('get_bot_records', {'task_id': S, 'kind': {'enum': ['actions', 'decisions', 'learning_uses']}, **PAGE}, ['task_id', 'kind'])
 register('resolve_bot_question', {**REF, 'message_id': S, 'reason': S, 'evidence': A},
          [*REF, 'message_id', 'reason', 'evidence'])
@@ -30,13 +30,15 @@ class CrewCoordinationMixin:
         target = self._dev_get(s, 'bot_tasks', a['target_task_id'])
         require(target['session_id'] == task['session_id'], 'scope_denied', 'Stop this project only')
         return self.cmd_cancel_bot_task(s, actor, {'task_id': a['target_task_id'], 'version': a['version'],
-            'reason': a['reason'], 'requested_by_bot': task['bot_id']}, fx, n, con)
+            'reason': a['reason'], 'requested_by_bot': task['bot_id'],
+            'include_descendants': a.get('include_descendants', False)}, fx, n, con)
 
     def cmd_resolve_bot_question(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
         message = self._dev_get(s, 'bot_task_messages', a['message_id'])
         require(message['task_id'] == task['id'], 'scope_denied', 'Question belongs to another task')
         result = self.cmd_resolve_bot_message(s, actor, {k: a[k] for k in ('message_id', 'reason', 'evidence')}, fx, n, con)
+        task = self._dev_get(s, 'bot_tasks', task['id'])
         task['stamp'] = self._bd_stamp(s, actor, task, con)
         self._dev_save(s, fx, 'bot_tasks', task)
         return result
@@ -137,18 +139,26 @@ class CrewCoordinationMixin:
         request = self._dev_get(s, 'bot_task_messages', mid)
         if request['status'] != 'open': return
         source = self._dev_get(s, 'bot_tasks', request['task_id'])
-        report = task['reports'][-1]['report'] if task['reports'] else {'summary': task.get('cancellation', task['status'])}
-        answer = dict(id=uid('bmessage'), subject_id=source['id'], task_id=source['id'],
-            session_id=source['session_id'], from_bot_id=task['bot_id'], to_bot_id=source['bot_id'],
-            principal_id=task['principal_id'], body=report['summary'], kind='answer', blocking=False,
-            reply_to=mid, evidence=[task['id']], status='open', created_seq=s['seq'] + 1)
-        self._dev_save(s, fx, 'bot_task_messages', answer)
-        request.update(status='answered', answer_id=answer['id']); self._dev_save(s, fx, 'bot_task_messages', request)
+        answered = task['status'] == 'completed'
+        cancelled = task['status'] == 'cancelled'
+        reason = task['cancellation'] if cancelled else task['reports'][-1]['report']['summary']
+        request['outcome'] = {'status':task['status'], 'answered':answered, 'reason':reason,
+                              'actor':task['cancelled_by'] if cancelled else task['principal_id']}
+        if answered:
+            answer = dict(id=uid('bmessage'), subject_id=source['id'], task_id=source['id'],
+                session_id=source['session_id'], from_bot_id=task['bot_id'], to_bot_id=source['bot_id'],
+                principal_id=task['principal_id'], body=reason, kind='answer', blocking=False,
+                reply_to=mid, evidence=[task['id']], status='open', created_seq=s['seq'] + 1)
+            self._dev_save(s, fx, 'bot_task_messages', answer)
+            request.update(status='answered', answer_id=answer['id'])
+        else:
+            request['status'] = task['status']
+        self._dev_save(s, fx, 'bot_task_messages', request)
         source['discussion_version'] += 1
-        if source['status'] == 'waiting':
+        if self._bd_ready(s, source):
             source.update(status='pending', version=source['version'] + 1)
         self._dev_save(s, fx, 'bot_tasks', source)
-        n.append({'type': 'bot_response_ready', 'session_id': source['session_id'],
+        n.append({'type': 'bot_response_ready' if answered else 'bot_consultation_ended', 'session_id': source['session_id'],
                   'target': source['session_id'], 'task_id': source['id']})
 
     def cmd_record_bot_decision(self, s, actor, a, fx, n, con):
@@ -167,6 +177,8 @@ class CrewCoordinationMixin:
             id=uid('bdecision'), subject_id=task['id'], session_id=task['session_id'], bot_id=task['bot_id'],
             principal_id=actor['id'], input_state=task.get('output_state', task['state_id']), target_versions=targets,
             created_seq=s['seq'] + 1, formal_adoption=False)
+        from .bot_selection import bind
+        bind(self, s, task, decision, fx)
         self._dev_save(s, fx, 'bot_decisions', decision)
         # A decision is not an access grant. Managers apply it through scoped assignments/cancellation.
         return decision

@@ -130,6 +130,8 @@ class StudioBotsMixin:
                 'handoff':copy.deepcopy(s.get('bot_handoffs',{}).get(task.get('handoff_id'))),
                 'runtime':self._studio_presence(s,task['bot_id']), 'hold_reason':task.get('hold_reason'),
                 'result_work_id':task.get('change_id'),'result_state_id':task.get('output_state'),
+                'selection_id':task.get('selection_id'),'integration':copy.deepcopy(task.get('integration')),
+                'cancellation':task.get('cancellation'),'cancelled_by':task.get('cancelled_by'),
                 'children':[{k:c.get(k) for k in ('id','bot_id','candidate_id','status','change_id','output_state')}
                     for c in (s['bot_tasks'][i] for i in task['children'])]})
         return sorted(rows,key=lambda r:r['created_seq'])
@@ -143,24 +145,15 @@ class StudioBotsMixin:
     def _studio_return_bot_report(self,s,actor,task,fx,n,con):
         if not task.get('studio_request_id') or task['status'] not in {'completed','failed','blocked','cancelled'}: return
         r=s['studio_bot_requests'][task['studio_request_id']]
-        if task.get('output_state') and not task.get('change_id'):
-            integrated=s['dev_states'][task['output_state']]
-            change=self.cmd_begin_change(s,actor,{'state_id':task['state_id'],'title':task['title']+' · Candidate',
-                'purpose':'Integrated Bot candidate; not formally adopted','write_scope':task['write_scope'],
-                'dependencies':task['dependencies'],'assignee':actor['id'],'requirement_refs':task.get('requirement_refs',[])},fx,n,con)
-            saved=self.cmd_checkpoint_change(s,actor,{'change_id':change['id'],'version':change['version'],
-                'snapshot':integrated['snapshot'],'context':integrated['context'],'summary':integrated['summary'],
-                'rationale':'Candidate from integration '+integrated['id'],'unfinished':integrated['unfinished'],
-                'capture':integrated['capture'],'work_status':'completed'},fx,n,con)
-            self.cmd_share_change(s,actor,{'change_id':change['id'],'version':saved['change']['version']},fx,n,con)
-            task.update(change_id=change['id'],integrated_state=integrated['id'],output_state=saved['state']['id'])
-            self._dev_save(s,fx,'bot_tasks',task)
-        report=task['reports'][-1]['report'] if task['reports'] else {'summary':task.get('cancellation','Task stopped'),'rationale':'','unverified':[]}
+        report=({'summary':task['cancellation'],'rationale':'','unverified':[]}
+                if task['status']=='cancelled' else task['reports'][-1]['report'])
         body=report['summary']+'\n\n'+report['rationale']
         if report['unverified']: body+='\n\nUnverified: '+'; '.join(report['unverified'])
         message=self.cmd_studio_comment(s,actor,{**({'work_id':r['work_id']} if r['work_id'] else {'project_id':r['project_id']}),'state_id':r['state_id'],
             'anchor':r['anchor'],'thread_id':r['thread_id'],'body':body[:4000] or 'Task ended','mentions':[]},fx,n,con)
-        message.update(bot_id=task['bot_id'],task_id=task['id'],result_work_id=task.get('change_id'),result_state_id=task.get('output_state'))
+        if task['status'] != 'cancelled':
+            message['bot_id'] = task['bot_id']
+        message.update(task_id=task['id'],task_status=task['status'],result_work_id=task.get('change_id'),result_state_id=task.get('output_state'))
         self._dev_save(s,fx,'studio_messages',message)
         self._dev_save(s,fx,'studio_notifications',dict(id=uid('mention'),session_id=task['session_id'],
             subject_id=r['requester'],work_id=r['work_id'],project_id=r.get('project_id'),state_id=r['state_id'],thread_id=r['thread_id'],

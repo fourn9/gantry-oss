@@ -39,7 +39,7 @@ GUIDE = {
     'issues': 'optional state_id/after/limit. Page project issues, including those outside the default bounded context. Use issue_ids in assignments; children and consultations inherit links.',
     'requirements': 'Optional after/limit. Page existing adopted requirement definitions in this project zone. Discovery is not assignment or fulfillment. Use exact reference IDs and saved source hashes to propose links; do not invent requirements from prose.',
     'propose_requirements': 'links [{requirement_id,revision_id,rationale,evidence:[{path,hash}]}], summary. Propose links to existing adopted requirements in a separate shared metadata change. Never invent IDs. The active task remains unchanged; inspect the candidate, then a delegated manager selects it for subsequent work. Missing formal requirements remain unlinked until defined through the existing requirement approval process.',
-    'integrate': 'state_id (current pinned input), changes [{id,version}], summary. Integrates shared candidates as an intermediate action, restores their exact combined files, and keeps this task running. Then inspect/edit/test yourself or finish waiting with a child assignment using the returned state_id. Does not verify or adopt. Requires integration delegation and no prior saved edits in this task; conflicts remain unresolved.',
+    'integrate': 'state_id (pinned input), changes [{id,version}], summary. Optional preview:true saves a comparison without switching files or consuming changes. Otherwise apply the exact selected changes, restore the combined files and continue. Test or delegate verification on the returned state. Does not verify or adopt. Requires integration delegation and an unedited task. Keep selected edits intact.',
     'read': 'path; optional offset and length (bytes, at most 6000 delivered per call). Returns the full chunk as UTF-8 text or base64 if a byte boundary splits UTF-8. Decode base64 to bytes; follow next_offset until null. Hash and size describe the entire source file.',
     'inspect_json': 'Read-only saved file: path, optional pointer (JSON pointer), offset, limit (1-30). Supports plain JSON or verified zlib-base64-json-v1 envelope, at most 16 MiB input / 64 MiB decoded. Optional nonempty_at filters the selected array by a literal relative JSON pointer, never an expression: excludes missing fields, null, false, zero and empty strings/arrays/objects. filter_counts distinguishes missing from empty/false. Returns source hashes, original source_indices and pagination. Values are bounded previews; follow exact pointers for nested omissions. Inspection is not validation or adoption.',
     'edit': 'path, content, expected_hash (sha256 from read, or absent). Within task scope only.',
@@ -51,13 +51,13 @@ GUIDE = {
     'tool': 'name from available_tools. No arbitrary argv. Results are observations, not adoption.',
     'ask': 'to_bot_id, question, evidence (state/task/message IDs). Creates a read-only response task. Optional memory_id requests independent evidence-based checking of a shared lesson by a different Bot/principal from you and its author. Then finish waiting.',
     'resolve': 'message_id, reason, evidence. Only the question author resolves its blocker after reading the answer.',
-    'decision': 'verdict (authorize/revise/select/continue/stop/escalate), targets (task IDs), rationale, evidence, alternatives, conditions. Records your judgment, never grants access.',
+    'decision': 'verdict (authorize/revise/select/continue/stop/escalate), targets (task IDs), rationale, evidence, alternatives, conditions. Select the completed task IDs of exactly the shared changes you want before integrating. Reselect to change that choice before applying. A decision never grants access.',
     'remember': 'observation, applicability, limitations, evidence, used_memories. Save scoped provisional experience.',
     'working_state': 'version (current working_state.note.version or 0), focus, next_steps, commitments, unknowns, watch_paths, watch_tasks, due_at (UTC epoch milliseconds or null). Update ongoing commitments at meaningful boundaries. These are hypotheses, not requirements or permission. Watches alone do not authorize new tasks; owner standing delegation is separate.',
     'experience_use': 'Mid-task receipt: memory_id, action_ids, change, condition_check. Prefer finish.experience_uses when finishing; avoid a separate bookkeeping turn. Link a non-rejected planned memory to actual saved actions from this attempt. Never invent actions or claim causality from success alone.',
     'team': 'configuration for propose_bot_team: session_id,organization_id,lead_bot_id,goal,acceptance,members,rationale. Members specify bot_id,name,parent_bot_id,principal_id,profile,write_scope,can_assign,can_integrate. Proposes only; human activates. Existing principal privileges cannot be expanded.',
-    'stop': 'task_id, reason. Cancels a task you manage; it does not cancel its children automatically.',
-    'finish': 'summary, rationale, unverified, status (completed/waiting/blocked/failed), assignments, integrate_changes, edits. For a requested experience check, a completed report must include experience_check: {verdict (supported_for_scope/contradicted/inconclusive),reason,action_ids}. Cite actual check actions; do not claim physical proof. Optional experience_uses: [{memory_id,action_ids,change,condition_check}] records actual experience use atomically with this report, without another turn. Use []/null or omit if none; retrieval alone is not use. Link non-rejected planned memories and actual saved action IDs from this attempt, explain the change and applicability check. Do not duplicate already recorded links. Use edits=[]; edit action saves intermediate work. Assignments: bot_id,state_id,kind (plan/develop/verify/integrate/report),title,completion,write_scope,dependencies,after_tasks, optional candidate_id and requirement_refs (explicit requirement/revision pairs; [] means exploration). Omitted child references inherit the parent task. Managers choose assignments; candidate tags isolate alternatives. Do not finish completed with unresolved blocking questions.'}
+    'stop': 'task_id, reason, optional include_descendants:true to also cancel subordinate tasks. Default stops only this task. Consultations are separate. Running external effects may still need reconciliation.',
+    'finish': 'summary, rationale, unverified, status (completed/waiting/blocked/failed), assignments, integrate_changes, edits. For a requested experience check, a completed report must include experience_check: {verdict (supported_for_scope/contradicted/inconclusive),reason,action_ids}. Cite actual check actions; do not claim physical proof. Optional experience_uses: [{memory_id,action_ids,change,condition_check}] records actual experience use atomically with this report, without another turn. Use []/null or omit if none; retrieval alone is not use. Link non-rejected planned memories and actual saved action IDs from this attempt, explain the change and applicability check. Do not duplicate already recorded links. Use edits=[]; edit action saves intermediate work. Assignments: bot_id,state_id,kind (plan/develop/verify/integrate/report),title,completion,write_scope,dependencies,after_tasks, optional input_policy (verify waits for and consumes the exact prerequisite output by default, use order_only to test the original baseline, other tasks default order_only, use_output requires a shared output), candidate_id and requirement_refs (explicit requirement/revision pairs; [] means exploration). Omitted child references inherit the parent task. Managers choose assignments; candidate tags isolate alternatives. Do not finish completed with unresolved blocking questions.'}
 
 
 FACTORY_ACTIONS = {
@@ -78,6 +78,7 @@ def _schema(properties, required=None):
 def action_schemas(production=False):
     # Build from the authoritative contracts, not hand-maintained prose alone.
     schemas = {'finish': BOT_ANSWER, 'inspect_json': INSPECT_JSON_SCHEMA, 'observe': OBSERVE_SCHEMA,
+        'stop': _schema({'task_id': S, 'reason': S, 'include_descendants': {'type':'boolean'}}, ['task_id','reason']),
         'plan_verification': VERIFICATION_SCHEMA,
         'edit': _schema({'path': S, 'content': {'type': 'string'}, 'expected_hash': S}),
         'replace': _schema({'path': S, 'expected_hash': S, 'old_text': S, 'new_text': {'type': 'string'}}),
@@ -309,11 +310,12 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
         require(not set(args) & set(ref), 'invalid_input', 'Runtime supplies task identity')
         return _api_effect(client, 'propose_bot_team', {**args, **ref}, step, key)
     if action == 'stop':
-        validate(args, _schema({'task_id': S, 'reason': S}))
+        validate(args, action_schemas()['stop'])
         target = client.call('get_bot_task', {'task_id': args['task_id']})['task']
         require(target['id'] != ref['task_id'], 'invalid_input', 'Finish your own task with a report')
         return _api_effect(client, 'stop_bot_task', {**ref, 'target_task_id': target['id'],
-            'version': target['version'], 'reason': args['reason']}, step, key)
+            'version': target['version'], 'reason': args['reason'],
+            'include_descendants':args.get('include_descendants', False)}, step, key)
     raise Fault('invalid_input', 'Unknown action')
 
 
