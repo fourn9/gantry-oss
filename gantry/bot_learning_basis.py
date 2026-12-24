@@ -35,7 +35,23 @@ def captured_inputs(core, s, task, state_id, through, con, explicit=()):
         result = details.get('result')
         if not isinstance(result, dict) or result.get('error'):
             continue
-        if action['kind'] in ('read', 'inspect_json', 'edit', 'replace', 'plan_verification', 'extract_evidence'):
+        if action['kind'] == 'observe' and isinstance(result.get('items'), list):
+            for item in result['items']:
+                if not isinstance(item,dict) or not isinstance(item.get('result'),dict) or item['result'].get('error'):
+                    continue
+                request = item.get('request')
+                if not isinstance(request,dict) or request.get('action') not in ('read','inspect_json'):
+                    continue
+                args = request.get('arguments')
+                if isinstance(args,dict) and isinstance(args.get('path'),str) and args['path'] in current:
+                    observed.add(args['path'])
+        if action['kind'] == 'apply_observation' and isinstance(result.get('source'),dict):
+            source = result['source']
+            if isinstance(source.get('path'),str):
+                observed.add(source['path'])
+                recorded = source.get('sha256')
+                checks.setdefault(source['path'],set()).add(recorded if isinstance(recorded,str) else None)
+        if action['kind'] in ('read', 'inspect_json', 'edit', 'replace', 'plan_verification', 'extract_evidence','apply_observation'):
             try:
                 args = json.loads(details.get('arguments', '{}'))
             except (TypeError, ValueError):
@@ -45,9 +61,12 @@ def captured_inputs(core, s, task, state_id, through, con, explicit=()):
             for key in ('path', 'plan_path'):
                 if isinstance(args.get(key), str) and args[key] in current:
                     observed.add(args[key])
-        if action['kind'] == 'plan_verification' and isinstance(result.get('checks'), list):
-            for check in result['checks']:
-                inputs = check.get('input_hashes') if isinstance(check, dict) else None
+        if action['kind'] in ('plan_verification','tool_evidence'):
+            publication = result if action['kind']=='plan_verification' else result.get('evidence_publication')
+            if not isinstance(publication,dict) or not isinstance(publication.get('checks'),list):
+                continue
+            for check in publication['checks']:
+                inputs = check.get('input_hashes',check.get('inputs')) if isinstance(check, dict) else None
                 if isinstance(inputs, dict):
                     for path, recorded in inputs.items():
                         checks.setdefault(path, set()).add(recorded if isinstance(recorded, str) else None)

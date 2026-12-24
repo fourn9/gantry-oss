@@ -112,3 +112,21 @@ Receipts attest to what the host reported, within the declared scope.
 
 Ordinary work can still be shared before verification. Neither completion nor
 a passing check adopts a candidate or authorizes physical operations.
+
+## Referenced observations
+
+For a single JSON scalar, use `extract_evidence` from the saved input. In the completed
+report include `observation_refs: [{"action_id":"<extraction action ID>","field":"angle"}]`.
+An authorized recipient can review `shared_observations` on a completed child, or
+`consultations[].response_report` on a completed reply. Resolve the question citing
+the answer ID before using its observation. Use `apply_observation` with the action ID,
+field, target file path, JSON pointer, and the same unit, frame and time basis if declared.
+The value comes from the original saved bytes. Command arguments for installed tools
+stay on the worker.
+
+Both distinct files must belong to the same saved state and be at most 1 MiB each.
+This replaces an existing compatible non-null scalar and may reformat the JSON.
+The worker checks source, destination, authority and provenance. No unit conversion,
+CAD transformation, semantic compatibility check, or automatic choice of evidence
+is implied. After a change, extract again on the new state. A declined, cancelled
+or unconfirmed reply is not evidence.

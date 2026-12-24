@@ -5390,6 +5390,31 @@
               "maxItems": 32,
               "type": "array"
             },
+            "observation_refs": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "action_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action_id",
+                  "field"
+                ],
+                "type": "object"
+              },
+              "maxItems": 8,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "rationale": {
               "minLength": 1,
               "type": "string"

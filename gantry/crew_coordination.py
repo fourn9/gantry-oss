@@ -85,7 +85,12 @@ class CrewCoordinationMixin:
 
 
     def _crew_context(self, s, actor, task, con):
+        from .crew_transfer import response_report
         consultations = [self._dev_get(s, 'bot_task_messages', i) for i in task.get('consultations', [])]
+        for question in consultations:
+            linked = response_report(s, question)
+            if linked:
+                question['response_report'] = linked
         request = self._dev_get(s, 'bot_task_messages', task['reply_request_id']) if task.get('reply_request_id') else None
         return {'consultations': consultations, 'response_request': copy.deepcopy(request),
                 'decisions': [self._crew_check_record(s, actor, task, v, con) for v in self._crew_records(s, con, 'bot_decisions', task['id'])],

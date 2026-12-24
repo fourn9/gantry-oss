@@ -21,16 +21,17 @@ from .development import in_scope
 from .model import Fault, canonical, digest, require
 from .project_files import read_file, write_file
 from .runner import persist
-from . import project_sandbox
+from . import project_sandbox, crew_transfer
 
 SCHEMA = {'type': 'object', 'properties': {
-    'action': {'enum': ['observe', 'plan_verification', 'extract_evidence', 'issue_open', 'issue_review', 'issue', 'issues', 'requirements', 'propose_requirements', 'integrate', 'read', 'inspect_json', 'edit', 'replace', 'context', 'records', 'inspect', 'tool', 'publish_physical', 'ask', 'resolve', 'decision', 'remember', 'working_state', 'experience_use', 'team', 'stop', 'finish']},
+    'action': {'enum': ['observe', 'plan_verification', 'extract_evidence', 'apply_observation', 'issue_open', 'issue_review', 'issue', 'issues', 'requirements', 'propose_requirements', 'integrate', 'read', 'inspect_json', 'edit', 'replace', 'context', 'records', 'inspect', 'tool', 'publish_physical', 'ask', 'resolve', 'decision', 'remember', 'working_state', 'experience_use', 'team', 'stop', 'finish']},
     'arguments_json': S, 'rationale': S}, 'required': ['action', 'arguments_json', 'rationale'], 'additionalProperties': False}
 API_ACTIONS = {'issue_open': 'open_bot_issue', 'issue_review': 'review_bot_issue', 'ask': 'ask_bot', 'decision': 'record_bot_decision', 'remember': 'record_bot_experience',
                'working_state': 'update_bot_working_state', 'experience_use': 'record_bot_learning_use',
                'propose_requirements': 'propose_bot_requirements'}
 GUIDE = {
-    'extract_evidence': 'Acquire declared scalar fields from a saved JSON file: subject_id, path, profile, fields [{name,pointer,unit?,frame?,time_basis?}]. Runtime pins the current saved state; no arbitrary source hashes or state substitution. Values come from exact JSON pointers, not model transcription. Extraction is not physical validation or acceptance; retain source hashes, units, assumptions and missing semantics.',
+    'apply_observation': 'Copy a same-state scalar without retyping it. Choose action_id and field from a completed child shared_observations or consultations[].response_report.observations after resolve citing the answer_id. Supply matching unit/frame/time_basis if declared, plus destination path and JSON pointer to an existing scalar. No conversion, proof or adoption. Reserializes JSON.',
+    'extract_evidence': 'To deliver an observed scalar in your final report, extract it first, then include observation_refs [{action_id,field}] citing that extraction action (not the view ID) and field name. Acquire declared scalar fields from a saved JSON file: subject_id, path, profile, fields [{name,pointer,unit?,frame?,time_basis?}]. Runtime pins the current saved state; no arbitrary source hashes or state substitution. Values come from exact JSON pointers, not model transcription. Extraction is not physical validation or acceptance; retain source hashes, units, assumptions and missing semantics.',
     'plan_verification': 'Record verification intent before execution: plan_path, check_ids, purpose, question, assumptions, missing_inputs, tool_name, expected_outputs (exact selected report paths), next_steps {pass,fail,unknown}. Copies criteria and requirement refs only from the unchanged baseline physical plan and pins current inputs. Missing tools/inputs, report scope or tool_evidence mapping return unexecutable. Planned is not executed or safe. Choose the subsequent tool action and review measured results yourself; next steps never run automatically.',
     'observe': 'Retrieve 1-4 independent read/context/inspect/inspect_json requests in ONE turn: requests [{action,arguments}]. Read chunks deliver at most 2000 bytes each, with exact next_offset. Individual source versions/errors are preserved. Large results explicitly require narrower follow-up retrieval. No writes, tools, recursion or decisions. This is not an atomic cross-task snapshot. Prefer this when several known inputs are needed together.',
     'issue_open': 'Promote a saved followup: source_task_id, source_attempt, followup_id, owner_bot_id, paths, completion, verification_plan (saved physical plan path), check_ids. Explicitly declare scoped operational acceptance; preserve historical source. Returns stable issue ID and links this task. No adoption.',
@@ -77,7 +78,7 @@ def _schema(properties, required=None):
 
 def action_schemas(production=False):
     # Build from the authoritative contracts, not hand-maintained prose alone.
-    schemas = {'finish': BOT_ANSWER, 'inspect_json': INSPECT_JSON_SCHEMA, 'observe': OBSERVE_SCHEMA,
+    schemas = {'apply_observation': crew_transfer.APPLY, 'finish': BOT_ANSWER, 'inspect_json': INSPECT_JSON_SCHEMA, 'observe': OBSERVE_SCHEMA,
         'stop': _schema({'task_id': S, 'reason': S, 'include_descendants': {'type':'boolean'}}, ['task_id','reason']),
         'plan_verification': VERIFICATION_SCHEMA,
         'edit': _schema({'path': S, 'content': {'type': 'string'}, 'expected_hash': S}),
@@ -218,8 +219,10 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
     if action == 'observe':
         return observe(args, action_schemas(), lambda kind, request:
             _execute(client, context, ref, config, kind, request, workspace, step, key))
-    require(context['task'].get('studio_mode') != 'ask' or action not in {'propose_requirements','integrate','edit','replace','tool','publish_physical','team','stop','issue_open','issue_review'},
+    require(context['task'].get('studio_mode') != 'ask' or action not in {'apply_observation','propose_requirements','integrate','edit','replace','tool','publish_physical','team','stop','issue_open','issue_review'},
             'scope_denied', 'Ask cannot edit, execute tools or change team work')
+    if action == 'apply_observation':
+        return crew_transfer.apply(context, workspace, args)
     if action == 'integrate':
         from .bot_execution import safe_fingerprint
         expected = digest({name: info['hash'] for name, info in context['development']['manifest'].items()})
@@ -409,7 +412,9 @@ def action_input(full, workspace, config, last_result, number):
     production = bool(full.get('production') and full['task'].get('studio_mode') != 'ask'
                       and not full['task'].get('reply_request_id'))
     context.update(action_guide={**GUIDE, **(FACTORY_GUIDE if production else {})}, action_schemas=action_schemas(production),
-        available_tools=config.get('local_tools', {}), tool_evidence=config.get('tool_evidence', {}),
+        available_tools={name:{'timeout_seconds':tool['timeout_seconds']}
+                         for name,tool in config.get('local_tools', {}).items()},
+        tool_evidence=config.get('tool_evidence', {}),
         last_result=result_preview(last_result), round=number,
         instruction=context['instruction'] + ' Choose ONE action each turn; put its JSON object in arguments_json. '
         'Use observe to fetch up to four independent observations in one turn. '
@@ -438,6 +443,12 @@ def run_actions(client, initial, ref, infer, config, root):
         marker = step/'action.json'; saved = json.loads(marker.read_text()) if marker.exists() else None
         with span(step, 'context'):
             full = client.call('refresh_bot_task', ref)
+        if saved and saved['phase'] == 'stale':
+            # A restart between invalidation and cursor advancement must never
+            # submit the discarded action or repeat an old learning plan.
+            state.update(next=number+1, last_result=saved['result'])
+            persist(state_path, state)
+            continue
         if saved is None:
             input_path = step/'input.json'
             # Reconcile an interrupted inference against its exact old input.

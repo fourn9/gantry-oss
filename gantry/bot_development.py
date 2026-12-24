@@ -7,7 +7,7 @@ import copy
 
 from .contracts import register, S, A, I
 from .development import in_scope
-from . import bot_selection, bot_dependencies, bot_submission
+from . import bot_selection, bot_dependencies, bot_submission, crew_transfer
 from .bot_dependencies import TERMINAL
 from .development_contracts import CAPTURE
 from .continuity_contracts import CONTEXT
@@ -37,6 +37,7 @@ REPORT = {'summary': S, 'rationale': S, 'unverified': A,
               'required': ['id', 'version'], 'additionalProperties': False}}}
 REPORT_REQUIRED = list(REPORT)
 REPORT['followups'] = FOLLOWUPS
+REPORT['observation_refs'] = crew_transfer.PUBLISH
 REPORT['verification_task_id'] = {**S, 'type':['string','null']}
 # Shared with the standalone endpoint; optional for saved reports/older clients.
 LEARNING_USE = {'memory_id': S,
@@ -536,6 +537,7 @@ class BotDevelopmentMixin:
             self._bd_integrate(s, actor, task, {'state_id': task['state_id'],
                 'changes': report['integrate_changes'], 'summary': report['summary']}, fx, n, con)
         bot_submission.verify(self, s, actor, task, report, a['fence'], fx, n, con)
+        crew_transfer.publish(self, s, actor, task, report, con)
         if report['status'] == 'completed':
             bot_selection.check_submission(self, s, task)
         if report['status'] in TERMINAL:
