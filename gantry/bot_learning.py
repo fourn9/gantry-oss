@@ -190,6 +190,9 @@ class BotLearningMixin:
             'observations': observations,
             'experience_actions': uses,
             'plan_followthrough': followthrough(s, task, record, plan, uses),
+            'correction_rules': {
+                'supersedes': [m['id'] for m in plan['recall']['items'] if m.get('bot_id') == task['bot_id']],
+                'contradicts': [m['id'] for m in plan['recall']['items']]},
             'feedback_rules': {'eligible_memory_ids': [d['memory_id'] for d in plan['output']['decisions'] if d['use'] != 'reject'],
                 'limits': 'Each eligible memory at most once. Reject memories are ineligible; usefulness is not causal proof.'},
             'observations_coverage': 'At most 20 action and 40 experience-use receipts from this attempt before its report; get_bot_records pages full history'}
