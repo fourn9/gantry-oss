@@ -74,6 +74,50 @@ class BotAutoRecoveryTests(unittest.TestCase):
                 self.assertEqual(saved['attempts'], 0)
         self.assertEqual(len(calls), 1)
 
+    def test_setup_host_reconnects_eligible_worker_and_never_repeats_finished_effects(self):
+        from gantry.crew_setup_host_workers import HostWorkers
+        from gantry.project_connect import save
+        import threading
+        import time
+        self.c.enable_loop('designer',backend='codex_subscription',
+            recovery_policy={'max_attempts':1, 'cooldown_seconds':1})
+        task = self.c.task('designer')
+        finished = threading.Event()
+        requested = []
+        def infer(ctx, schema, directory):
+            requested.append(ctx['round'])
+            if ctx['round']==0:
+                return self.c.action('read', {'path':'mechanical.txt'})
+            marker = Path(directory)/'inference.json'
+            if not marker.exists():
+                self.timeout(directory, ctx, schema)
+                raise Fault('provider_timeout', 'Stopped synthetic inference')
+            if json.loads(marker.read_text())['phase'] != 'retry_ready':
+                raise Fault('outcome_unknown', 'No confirmed retry')
+            finished.set()
+            return self.c.action('finish', self.c.answer())
+        host = HostWorkers(self.c.root/'host-workers',client_factory=lambda c:self.c.clients[c['bot_id']],
+            infer_fn=infer, interval=.025)
+        try:
+            path = self.c.root/'runtime-config.json'
+            save(path, self.c.configs['designer'])
+            host.start_setup('team',{'runtimes':[{'config_file':str(path)}]})
+            before=host.workers['designer']['worker'].runtime['fence']
+            host.run_setup('team')
+            self.assertTrue(finished.wait(4),'Stopped worker did not reconnect')
+            self.assertNotEqual(before,host.workers['designer']['worker'].runtime['fence'])
+            for _ in range(40):
+                view=self.c.owner.call('get_bot_task',{'task_id':task['id']})
+                if view['task']['status']=='completed': break
+                time.sleep(.025)
+            self.assertEqual(view['task']['status'],'completed')
+            self.assertEqual(requested,[0,1,1])
+            self.assertEqual(len([a for a in view['actions'] if a['kind']=='read']),1)
+            host.stop_setup('team')
+            self.assertFalse(host.workers)
+        finally:
+            host.stop_all()
+
     def test_explicit_quota_recovery_keeps_completed_read_and_original_pending_input(self):
         from test_monthly_usage_limit import quota_journal
         self.enable(); task=self.c.task('designer'); calls=[]
