@@ -63,6 +63,58 @@ class CheckedDelivery(unittest.TestCase):
         self.assertEqual(full['task']['status'], 'blocked')
         self.assertNotIn('verified_submission', full['task'])
 
+    def test_repeat_publish_cannot_erase_the_tool_receipt_or_upgrade_a_failure(self):
+        c = self.c
+        c.configure_tool('valid', second_mode='unchanged')
+        for fail in (False, True):
+            with self.subTest(repeat_without_fresh_report=fail):
+                task = c.task('designer',write_scope=c.tool_scope,submission_checks=GATE)
+                seen = []
+                def infer(ctx,*_):
+                    seen.append(ctx['last_result'])
+                    if len(seen)==1:
+                        return c.action('tool', {'name':'stress'})
+                    if fail and len(seen)==2:
+                        return c.action('tool', {'name':'repeat'})
+                    if len(seen)==2+int(fail):
+                        return c.action('publish_physical', {'plan_path':'physical-plan.json'})
+                    if len(seen)==3+int(fail):
+                        return c.action('finish', c.answer())
+                    return c.action('finish', c.answer(status='blocked'))
+                with c.worker('designer',infer) as worker:
+                    result = worker.tick()[0]
+                self.assertEqual(result['task']['status'], 'blocked' if fail else 'completed')
+                self.assertEqual(seen[2+int(fail)]['already_published'], True)
+                pinned = seen[1+int(fail)]['evidence_publication']
+                self.assertEqual(result['task']['output_state'],pinned['state_id'])
+                self.assertEqual(seen[2+int(fail)]['evidence_publication'], pinned)
+                self.assertEqual('verified_submission' in result['task'], not fail)
+                view = c.owner.call('get_bot_task', {'task_id':task['id']})
+                self.assertEqual(sum(a['kind']=='tool' for a in view['actions']), 1+int(fail))
+                self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_read_own_receipts_at_a_stable_version_even_after_recording_the_read(self):
+        c = self.c
+        c.configure_tool()
+        task = c.task('designer',write_scope=c.tool_scope)
+        req = {'kind':'actions','limit':10, 'task_id':task['id']}
+        seen = []
+        def infer(ctx,*_):
+            seen.append(ctx['last_result'])
+            if len(seen)==1: return c.action('read', {'path':'mechanical.txt'})
+            if len(seen)==2: return c.action('records', req)
+            if len(seen)==3:
+                return c.action('records', {**req, 'page_hash':seen[2]['page_hash'], 'pointer':'/items/0/id'})
+            if len(seen)==4:
+                return c.action('records', {**req, 'page_hash':'stale', 'pointer':'/items/0/id'})
+            return c.action('finish', c.answer())
+        with c.worker('designer',infer) as worker:
+            result = worker.tick()[0]
+        self.assertEqual(result.get('task',{}).get('status'),'completed',result)
+        self.assertEqual(seen[3]['value'],seen[2]['items'][0]['id'])
+        self.assertEqual(seen[4]['error'],'stale_basis')
+        self.assertTrue(c.owner.call('replay')['matched'])
+
     def test_guard_is_validated_when_delegated(self):
         with self.assertRaises(Fault) as caught:
             self.c.task('designer', submission_checks={**GATE,'check_ids':['unknown']})

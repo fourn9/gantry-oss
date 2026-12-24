@@ -113,6 +113,18 @@ delivered state, file hashes and check digests. Copying a report or mentioning
 a passing result is insufficient. The customer controls the host and evaluator.
 Receipts attest to what the host reported, within the declared scope.
 
+For a tool mapped to the plan, the runner publishes evidence automatically.
+Calling `publish_physical` on those same bytes returns the existing publication.
+It cannot turn an unchanged old report into a successful run. If the current
+attempt's publication is missing from the recent records or the files have
+changed, run the mapped tool on the intended inputs. Manual import is available
+for external plans without an automatic mapping.
+
+Use `get_bot_records.through_seq` from the first response on subsequent pages
+to hold the membership fixed. The worker's nested `records` reads carry this
+position in the returned opaque `page_hash`. Each page checks permissions again.
+An outdated page prompts a fresh read. It is never permission to replay a tool.
+
 Ordinary work can still be shared before verification. Neither completion nor
 a passing check adopts a candidate or authorizes physical operations.
 

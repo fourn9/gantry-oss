@@ -8,7 +8,8 @@ from .model import require, uid
 REF = {'task_id': S, 'fence': S}
 register('refresh_bot_task', REF, list(REF))
 register('stop_bot_task', {**REF, 'include_descendants': FLAG, 'target_task_id': S, 'version': I, 'reason': S}, [*REF, 'target_task_id', 'version', 'reason'])
-register('get_bot_records', {'task_id': S, 'kind': {'enum': ['actions', 'decisions', 'learning_uses']}, **PAGE}, ['task_id', 'kind'])
+register('get_bot_records', {'task_id': S, 'kind': {'enum': ['actions', 'decisions', 'learning_uses']},
+    'through_seq': {'type':'integer', 'minimum':0, 'maximum':9223372036854775807}, **PAGE}, ['task_id', 'kind'])
 register('resolve_bot_question', {**REF, 'message_id': S, 'reason': S, 'evidence': A},
          [*REF, 'message_id', 'reason', 'evidence'])
 register('ask_bot', {**REF, 'to_bot_id': S, 'question': S, 'evidence': A, 'memory_id': S},
@@ -49,13 +50,17 @@ class CrewCoordinationMixin:
         if a['kind'] == 'learning_uses':
             require(self._working_context(s, actor, task) is not None, 'unauthorized', 'Experience links are private to their Bot and owner')
         table = 'bot_' + a['kind']; limit = a.get('limit', 20)
-        rows = con.execute('SELECT id FROM records WHERE collection=? AND subject_id=? AND id>? ORDER BY id LIMIT ?',
-                           (table, task['id'], a.get('after', ''), limit + 1)).fetchall()
+        # The read itself becomes a new action, with an unordered ID. Freeze
+        # membership across pages, but apply current access checks on each read.
+        through = min(a.get('through_seq', s['seq']), s['seq'])
+        rows = con.execute('SELECT id FROM records WHERE collection=? AND subject_id=? AND id>? '
+                           'AND created_seq<=? ORDER BY id LIMIT ?',
+                           (table, task['id'], a.get('after', ''), through, limit + 1)).fetchall()
         values = [self._dev_get(s, table, row[0]) for row in rows[:limit]]
         if table == 'bot_decisions' and task.get('experience_check'):
             values = [self._crew_check_record(s, actor, task, v, con) for v in values]
         if table == 'bot_actions': values = [self._crew_action_view(s, actor, task, v, con) for v in values]
-        return {'items': values,
+        return {'items': values, 'through_seq':through,
                 'next_cursor': rows[limit-1][0] if len(rows) > limit else None}
 
     def _crew_check_record(self, s, actor, task, record, con):

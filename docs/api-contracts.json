@@ -5939,6 +5939,11 @@
         "task_id": {
           "minLength": 1,
           "type": "string"
+        },
+        "through_seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [

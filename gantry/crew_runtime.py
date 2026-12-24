@@ -48,8 +48,8 @@ GUIDE = {
     'context': 'pointer (JSON pointer into full authorized context), optional offset/limit. At most 30 entries or 6000 string characters per page; follow next_offset. Nested values remain bounded previews; use exact nested pointers for omitted content.',
     'inspect': 'task_id alone returns a compact peer result overview with exact section request arguments for reports (/task/reports), own_change, actions and development. Follow those requests with inspect; do not guess aliases. Explicit pointer/offset/limit fetch pages (pointer empty string selects root). At most 30 entries or 6000 string characters, reduced to the encoded delivery budget. Follow next_request for another page and omitted.request for nested content. task_version identifies the observed version; actions may be a history window. Saved results are not independent verification or adoption.',
     'records': 'kind (actions/decisions/learning_uses), optional after/limit. Defaults to own task. Optional task_id retrieves authorized same-project peer history beyond the inspect recent window. Peer pages are bounded; follow next_request and omitted.request using records, retaining kind/task_id/after/limit. Optional pointer/offset selects nested content within that records page. next_records_request advances the source history page. Follow-up page_hash binds nested reads to the same authorized page; on stale_basis reload that source page. Private learning and working-context protections remain enforced.',
-    'publish_physical': 'plan_path: a frozen physical plan already saved in the current state. Imports reports from this workspace through the fenced Bot adapter; never adopts.',
-    'tool': 'name from available_tools. No arbitrary argv. Results are observations, not adoption.',
+    'publish_physical': 'plan_path: import an external report on a frozen plan only. A mapped tool already publishes evidence. Do not republish its reports.',
+    'tool': 'name from available_tools. A tool_evidence mapping publishes results automatically. Review evidence_publication then report or correct the problem. No arbitrary argv or adoption.',
     'ask': 'to_bot_id, question, evidence (state/task/message IDs). Creates a read-only response task. Optional memory_id requests independent evidence-based checking of a shared lesson by a different Bot/principal from you and its author. Then finish waiting.',
     'resolve': 'message_id, reason, evidence. Only the question author resolves its blocker after reading the answer.',
     'decision': 'verdict (authorize/revise/select/continue/stop/escalate), targets (task IDs), rationale, evidence, alternatives, conditions. Select the completed task IDs of exactly the shared changes you want before integrating. Reselect to change that choice before applying. A decision never grants access.',
@@ -231,6 +231,24 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
         return _api_effect(client, 'integrate_bot_task', {**args, **ref}, step, key)
     if action == 'publish_physical':
         validate(args, _schema({'plan_path': S}))
+        from .bot_execution import safe_fingerprint
+        # Re-importing automatically published bytes would remove the link to
+        # execution or upgrade a stale report. Return the exact receipt instead.
+        if any(mapping['plan_path'] == args['plan_path'] for mapping in config.get('tool_evidence', {}).values()):
+            current = context['development']
+            expected = digest({p:item['hash'] for p,item in current['manifest'].items()})
+            # Recent action receipts are ordered newest first.
+            for entry in context.get('actions', []):
+                if (entry['kind'] != 'tool_evidence' or entry['attempt'] != context['task']['attempt']
+                        or entry['details'].get('plan_path') != args['plan_path']):
+                    continue
+                publication = entry['details'].get('result', {}).get('evidence_publication')
+                if (publication and publication['state_id'] == current['state']['id']
+                        and safe_fingerprint(workspace) == expected):
+                    return {'already_published':True, 'evidence_publication':publication}
+                break
+            require(False, 'evidence_required',
+                    'Run the mapped tool on this version. Its result is published automatically.')
         from .hardware import publish_bot
         return publish_bot(client, ref['task_id'], ref['fence'], workspace, args['plan_path'], key)
     if action == 'context': return _context_value(context, args)
@@ -250,6 +268,9 @@ def _execute(client, context, ref, config, action, args, workspace, step, key):
         other = client.call('get_bot_task', {'task_id':task_id})
         require(other['task']['session_id'] == context['task']['session_id'], 'scope_denied', 'Inspect this project only')
         request = {k:v for k,v in args.items() if k not in {'pointer','offset','page_hash'}} | {'task_id':task_id}
+        cutoff, sep, _ = args.get('page_hash','').partition(':')
+        if sep and 0 < len(cutoff) <= 19 and cutoff.isascii() and cutoff.isdigit():
+            request.setdefault('through_seq', int(cutoff))
         request['limit'] = min(request.get('limit',10),30)
         records = client.call('get_bot_records', request)
         return inspect_records(records, other['task'], {**args, **request}, _context_value)
@@ -527,7 +548,9 @@ def run_actions(client, initial, ref, infer, config, root):
                     persist(marker, saved)
                     state.update(next=number+1, last_result=saved['result']); persist(state_path, state)
                     continue
-                if isinstance(exc, Fault) and exc.code not in {'invalid_input', 'scope_denied', 'not_found',
+                changed_page = (action == 'records' and isinstance(exc, Fault)
+                                and exc.code == 'stale_basis' and exc.details.get('history_page_changed'))
+                if isinstance(exc, Fault) and not changed_page and exc.code not in {'invalid_input', 'scope_denied', 'not_found',
                     'dependency_pending', 'evidence_required', 'conflict', 'invalid_state', 'capture_incomplete',
                     'sandbox_unavailable', 'reauthorization_required'}: raise
                 saved.update(phase='completed', result={'error': exc.code if isinstance(exc, Fault) else 'invalid_input',
