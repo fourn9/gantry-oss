@@ -149,6 +149,9 @@ stay on the worker.
 
 Both distinct files must belong to the same saved state and be at most 1 MiB each.
 This replaces an existing compatible non-null scalar and may reformat the JSON.
+Transfer refuses source or destination documents whose decimal values would
+change on JSON round trip, including fields outside the selected pointer.
+Keep the native file and use an exact representation for higher precision.
 The worker checks source, destination, authority and provenance. No unit conversion,
 CAD transformation, semantic compatibility check, or automatic choice of evidence
 is implied. After a change, extract again on the new state. A declined, cancelled

@@ -1,4 +1,5 @@
 """Selected JSON values from immutable bytes, not inferred engineering semantics."""
+from decimal import Decimal, InvalidOperation
 import json
 import math
 import re
@@ -28,7 +29,20 @@ def extract(service, s, actor, a, fx, n, con):
         'extensions':{'coverage':'selected scalar pointers only','unselected_native_data':'preserved in source artifact',
             'semantics':'caller-declared units/frame/time; not physical verification'}},fx,n,con)
 
-def checked_document(raw):
+def _transfer_integer(token):
+    require(token != '-0', 'invalid_input', 'JSON integer transfer would discard the negative zero sign')
+    return int(token)
+
+
+def _roundtrippable(token):
+    """A transfer must preserve the decimal value, including neighbouring fields."""
+    value = float(token)
+    require(math.isfinite(value) and Decimal(token) == Decimal(repr(value)), 'invalid_input',
+            'Numeric precision would be lost. Preserve the original JSON and request an exact export')
+    return value
+
+
+def checked_document(raw, *, transfer=False):
     def pairs(items):
         result = {}
         for key, value in items:
@@ -40,10 +54,16 @@ def checked_document(raw):
         raise Fault('invalid_input', 'Nonfinite JSON constant')
 
     try:
-        data = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
-    except (ValueError, UnicodeError, RecursionError) as exc:
+        data = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant,
+                          parse_int=_transfer_integer if transfer else int,
+                          parse_float=_roundtrippable if transfer else float)
+        rendered = json.dumps(data).encode()
+        if transfer:
+            # The writer uses UTF-8. Reject isolated surrogates even outside the selected field.
+            json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+    except (ValueError, InvalidOperation, RecursionError) as exc:
         raise Fault('invalid_input', 'Valid bounded JSON required') from exc
-    require(not SECRET.search(json.dumps(data).encode()), 'credential_detected', 'Potential credential; content not retained')
+    require(not SECRET.search(rendered), 'credential_detected', 'Potential credential; content not retained')
     return data
 
 

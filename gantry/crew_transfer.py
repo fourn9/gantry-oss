@@ -37,7 +37,7 @@ def _check_bytes(entry, raw):
     source = entry['source']
     require(hashlib.sha256(raw).hexdigest() == source['sha256'], 'evidence_required', 'Observation source changed')
     locator = source['locator']
-    actual = scalar_at(checked_document(raw), '' if locator == 'whole-document' else locator)
+    actual = scalar_at(checked_document(raw, transfer=True), '' if locator == 'whole-document' else locator)
     require(canonical(actual) == canonical(entry['value']), 'evidence_required', 'Value does not match the saved source')
     return actual
 
@@ -131,7 +131,7 @@ def apply(full, workspace, args):
     raw = read_file(workspace,path)
     expected = manifest[path]['hash']
     require(hashlib.sha256(raw).hexdigest()==expected, 'evidence_required', 'Destination changed since the snapshot')
-    document = checked_document(raw)
+    document = checked_document(raw, transfer=True)
     pointer = args['pointer']
     previous = scalar_at(document,pointer)
     require(previous is not None and (type(previous) == type(value) or
