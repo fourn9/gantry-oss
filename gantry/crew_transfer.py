@@ -56,7 +56,9 @@ def publish(core, s, actor, task, report, con):
         action = core._dev_get(s, 'bot_actions', ref['action_id'])
         require(action['task_id'] == task['id'] and action['kind'] == 'extract_evidence'
                 and action['principal_id'] == actor['id'] and action['attempt'] == task['attempt']
-                and action['input_state'] == state['id'], 'evidence_required', 'Select a read from this attempt and state')
+                and action['input_state'] == state['id'], 'evidence_required',
+                'Use observation_refs only for your own extraction on this attempt and final state. '
+                'For a delegated test cite verification_task_id without observation_refs')
         result = action['details'].get('result')
         require(isinstance(result, dict) and isinstance(result.get('id'), str),
                 'evidence_required', 'Expected a saved evidence view')

@@ -137,3 +137,21 @@ same local journal. A temporary 429 must clear both the provider backoff
 and local cooldown. Quota exhaustion, uncertain tool effects and exhausted
 retry allowances are held for review. The standalone CLI still requires a
 supervisor or an operator to reconnect when a fresh lease is needed.
+
+## Review before returning checked work
+
+During an assigned action loop, `refresh_bot_task` includes `submission_review`
+when checks are requested. It compares the two most recent completed verifier
+children in reverse assignment order to the manager's current candidate. Each
+return names the child, its input and output states, and either a reason for
+rejection or evidence for the required checks. Read omitted checks from the
+named child's records. This preview never commits a result. Finish rechecks
+both the evidence and the task independently, then shares a completed copy of
+the verified snapshot without moving the original work. Use
+`verification_task_id` for that child. Do not make a new design selection
+or republish the child's extraction as your own.
+
+A selected design on an implementation or integration assignment must be
+integrated before completion. Planning and reporting assignments can return
+a recommendation without integrating it. Failed submissions return to the
+worker for correction while the task is active.

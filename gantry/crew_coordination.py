@@ -110,6 +110,9 @@ class CrewCoordinationMixin:
         self._dev_save(s, fx, 'bot_tasks', task)
         from .bot_learning_basis import plan_staleness
         result = self.cmd_get_bot_task(s, actor, {'task_id': task['id']}, fx, n, con)
+        if task.get('submission_checks'):
+            from .bot_submission import review
+            result['submission_review'] = review(self, s, task, result['children'], con)
         changed = plan_staleness(self, s, actor, task, con)
         if changed:
             result['replan_required'] = changed

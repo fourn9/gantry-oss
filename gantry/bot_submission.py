@@ -1,6 +1,6 @@
 """Optional evidence-backed delivery for Crew tasks. Ordinary sharing stays unverified."""
 from .contracts import A, S
-from .model import require
+from .model import canonical, digest, Fault, require
 from .requirement_traceability import stale_refs, _subset_refs
 
 SUBMISSION_CHECKS = {'type':'object', 'properties':{'plan_path':S,
@@ -24,13 +24,8 @@ def check_baseline(core, s, task):
                 'stale_basis', 'Submission plan changed. Reassess the task')
 
 
-def verify(core, s, actor, task, report, fence, fx, notices, con):
-    settings = task.get('submission_checks')
-    child_id = report.get('verification_task_id')
-    require(not child_id or (settings and report['status'] == 'completed'), 'invalid_input',
-            'Use a verification task only for checked completion')
-    if not settings or report['status'] != 'completed':
-        return
+def _assess(core, s, task, child_id, con):
+    settings = task['submission_checks']
     pin = task['submission_plan']
     base = s['dev_states'][task['state_id']]
     original, checks = core._issue_plan(s, base, pin['path'], settings['check_ids'], [], task['requirement_refs'])
@@ -38,7 +33,7 @@ def verify(core, s, actor, task, report, fence, fx, notices, con):
     assigned = s['dev_states'][task.get('output_state', task['state_id'])]
     verifier, state = task, assigned
     if child_id:
-        require(child_id in task['children'] and not report['integrate_changes'],
+        require(child_id in task['children'],
                 'evidence_required', 'Verify the saved candidate with a direct delegated verification task')
         verifier = core._dev_get(s, 'bot_tasks', child_id)
         require(verifier['session_id'] == task['session_id'] and verifier['kind'] == 'verify'
@@ -60,16 +55,64 @@ def verify(core, s, actor, task, report, fence, fx, notices, con):
                 'evidence_required', 'Delegate to a separate verification Bot and cite verification_task_id')
     receipt = core._verified_checks(s, state, pin, checks, [verifier['id']], verifier['created_seq'], con,
                                      {(verifier['id'], verifier['attempt'])})
+    return verifier, state, receipt
+
+
+def review(core, s, task, children, con):
+    """Bound the handback in active Worker contexts. Polling task status stays cheap."""
+    returned = [c for c in children if c['kind'] == 'verify' and c['status'] == 'completed']
+    result = {
+        'candidate_state_id':task.get('output_state', task['state_id']),
+        'returns':[], 'total':len(returned), 'omitted':max(0, len(returned)-2),
+        'scope':'Exact plan, report bytes and execution records checked on refresh. Rechecked at delivery. '
+                'Review the findings and limitations. For matching evidence cite verification_task_id in finish. '
+                'Do not select or integrate a report as a design or copy the verifier’s observation_refs. '
+                'This review neither submits nor adopts a design.'}
+    for child in reversed(returned[-2:]):
+        row = {'verification_task_id':child['id'], 'input_state':child['state_id'],
+               'output_state':child.get('output_state'), 'evidence_matches':False}
+        result['returns'].append(row)
+        try:
+            _, state, receipt = _assess(core, s, task, child['id'], con)
+        except Fault as exc:
+            if exc.code not in ('stale_basis','evidence_required','invalid_input'):
+                raise
+            row.update(reason=exc.code, detail=exc.message[:240])
+            continue
+        row.update(evidence_matches=True, checks=[], receipt_sha256=digest(receipt),
+                   checks_omitted=len(receipt['checks']))
+        for check in state['context']['environment']['engineering']['checks']:
+            if check['id'] not in receipt['checks']:
+                continue
+            observed = check['physical_result']
+            item = {'id':check['id'], 'status':'pass', 'inputs':check['inputs'],
+                    'evidence':check['evidence'], 'execution':observed['execution'],
+                    'comparisons':observed.get('comparisons', [])}
+            if len(canonical(item).encode()) + len(canonical(row).encode()) > 6000:
+                break
+            row['checks'].append(item)
+            row['checks_omitted'] -= 1
+    return result
+
+
+def verify(core, s, actor, task, report, fence, fx, notices, con):
+    settings = task.get('submission_checks')
+    child_id = report.get('verification_task_id')
+    require(not child_id or (settings and report['status'] == 'completed' and not report['integrate_changes']),
+            'invalid_input', 'For checked delivery verify the saved candidate before finish')
+    if not settings or report['status'] != 'completed':
+        return
+    verifier, state, receipt = _assess(core, s, task, child_id, con)
     if child_id:
         # The child is read-only except for declared evidence. Copy the exact
         # verified snapshot and context through the normal scope/permission checks.
-        delivered = core.cmd_checkpoint_bot_task(s, actor, {
+        delivered = core._bd_checkpoint(s, actor, {
             'task_id':task['id'], 'fence':fence, 'snapshot':state['snapshot'], 'context':state['context'],
             'summary':report['summary'], 'rationale':report['rationale'], 'unfinished':report['unverified'],
-            'capture':state['capture']}, fx, notices, con)
+            'capture':state['capture']}, fx, notices, con, work_status='completed')
         task.update(s['bot_tasks'][task['id']])
         require(delivered['state']['snapshot'] == state['snapshot'] and delivered['state']['context'] == state['context'],
                 'evidence_required', 'Destination no longer represents the checked output')
     task['verified_submission'] = {**receipt, 'state_id':task.get('output_state',task['state_id']),
         'verification_state_id':state['id'], 'verification_attempt':verifier['attempt'],
-        'plan':pin, 'formal_adoption':False}
+        'plan':task['submission_plan'], 'formal_adoption':False}

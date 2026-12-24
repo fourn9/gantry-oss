@@ -382,6 +382,9 @@ class BotDevelopmentMixin:
         return {'allowed': True, 'task_id': task['id'], 'attempt': task['attempt']}
 
     def cmd_checkpoint_bot_task(self, s, actor, a, fx, n, con):
+        return self._bd_checkpoint(s, actor, a, fx, n, con, work_status='working')
+
+    def _bd_checkpoint(self, s, actor, a, fx, n, con, *, work_status):
         task = self._bd_checked(s, actor, a, con); self.allowed(actor, 'record')
         require(task['write_scope'], 'scope_denied', 'This assignment has no file write scope')
         if 'context' in a:
@@ -405,7 +408,7 @@ class BotDevelopmentMixin:
         change = self._dev_get(s, 'dev_changes', task['change_id'])
         result = self.cmd_checkpoint_change(s, actor, {'change_id': change['id'], 'version': change['version'],
             **{k: a[k] for k in ('snapshot', 'summary', 'rationale', 'unfinished', 'capture')},
-            **({'context': a['context']} if 'context' in a else {}), 'work_status': 'working'}, fx, n, con)
+            **({'context': a['context']} if 'context' in a else {}), 'work_status': work_status}, fx, n, con)
         task.update(output_state=result['state']['id'], version=task['version'] + 1)
         self._dev_save(s, fx, 'bot_tasks', task)
         return result

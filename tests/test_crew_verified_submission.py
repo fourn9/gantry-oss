@@ -69,6 +69,12 @@ class CheckedDelivery(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'invalid_input')
 
     def test_separate_verifier_publishes_exact_output_and_manager_only_returns_reports(self):
+        self._delegated()
+
+    def test_fresh_review_and_final_submission_reject_a_verifier_of_an_older_candidate(self):
+        self._delegated(revise=True)
+
+    def _delegated(self, revise=False):
         from gantry.bot_worker import environment_manifest
         c = self.c
         c.configure_tool()
@@ -107,6 +113,24 @@ class CheckedDelivery(unittest.TestCase):
             self.assertEqual(worker.tick()[0]['task']['status'],'completed')
         with c.worker('mechanical', lambda *_: None) as w:
             ref = claim(w)
+            review = cid.call('refresh_bot_task',ref)['submission_review']
+            record, = review['returns']
+            self.assertEqual(record['verification_task_id'], child_id)
+            self.assertTrue(record['evidence_matches'])
+            self.assertEqual(record['checks'][0]['comparisons'][0]['observation'], {'value':40,'unit':'MPa'})
+            self.assertNotIn('verified_submission', c.owner.call('get_bot_task',{'task_id':task['id']})['task'])
+            if revise:
+                cid.call('checkpoint_bot_task',{**ref,'snapshot':c.artifact({'mechanical.txt':'revised','control.txt':'1'}),
+                    'summary':'Changed candidate','rationale':'Evaluate the new variant','unfinished':['Verify again'],
+                    'capture':{'scope':'fixture','missing':[]}})
+                amended = cid.call('refresh_bot_task',ref)['submission_review']
+                self.assertFalse(amended['returns'][0]['evidence_matches'])
+                with self.assertRaises(Fault) as stale:
+                    report(ref,verification_task_id=child_id)
+                self.assertEqual(stale.exception.code, 'evidence_required')
+                self.assertEqual(report(ref, status='blocked')['status'], 'blocked')
+                self.assertTrue(c.owner.call('replay')['matched'])
+                return
             with self.assertRaises(Fault) as wrong:
                 report(ref,verification_task_id=task['id'])
             self.assertEqual(wrong.exception.code,'evidence_required')
@@ -117,4 +141,6 @@ class CheckedDelivery(unittest.TestCase):
         self.assertEqual(result['verified_submission']['state_id'], result['output_state'])
         self.assertEqual(check['development']['state']['snapshot'], output['development']['state']['snapshot'])
         self.assertEqual(output['development']['engineering']['checks'][0]['effective_status'], 'pass')
+        self.assertEqual(output['development']['state']['work_status'], 'completed')
+        self.assertEqual(output['own_change']['status'], 'completed')
         self.assertTrue(c.owner.call('replay')['matched'])
