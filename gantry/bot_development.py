@@ -386,6 +386,13 @@ class BotDevelopmentMixin:
     def cmd_checkpoint_bot_task(self, s, actor, a, fx, n, con):
         return self._bd_checkpoint(s, actor, a, fx, n, con, work_status='working')
 
+    def _bd_begin_change(self, s, actor, task, args, fx, n, con):
+        # Use a Core-assigned backlink. A different hierarchy can consume
+        # this shared change by ID without a parent/child relationship.
+        change = self.cmd_begin_change(s, actor, args, fx, n, con)
+        change['producer_task_id'] = task['id']
+        return self._dev_save(s, fx, 'dev_changes', change)
+
     def _bd_checkpoint(self, s, actor, a, fx, n, con, *, work_status):
         task = self._bd_checked(s, actor, a, con); self.allowed(actor, 'record')
         require(task['write_scope'], 'scope_denied', 'This assignment has no file write scope')
@@ -394,7 +401,7 @@ class BotDevelopmentMixin:
             require(_fixed_context(a['context']) == _fixed_context(current['context']),
                     'scope_denied', 'Bot evidence checkpoint cannot change goals or constraints; request reassessment and new assignment')
         if not task.get('change_id'):
-            change = self.cmd_begin_change(s, actor, {'state_id': task.get('output_state', task['state_id']), 'title': task['title'],
+            change = self._bd_begin_change(s, actor, task, {'state_id': task.get('output_state', task['state_id']), 'title': task['title'],
                 'purpose': task['title'], 'write_scope': task['write_scope'], 'dependencies': task['dependencies'],
                 'assignee': actor['id'], 'requirement_refs': task.get('requirement_refs', [])}, fx, n, con)
             if task.get('integration') and (task.get('selection_id') or task.get('parent_task_id')
@@ -475,7 +482,7 @@ class BotDevelopmentMixin:
             return
         if task.get('output_state') and not task.get('change_id'):
             integrated=s['dev_states'][task['output_state']]
-            change=self.cmd_begin_change(s,actor,{'state_id':task['state_id'],'title':task['title']+' · Candidate',
+            change=self._bd_begin_change(s,actor,task,{'state_id':task['state_id'],'title':task['title']+' · Candidate',
                 'purpose':'Integrated Bot candidate; not formally adopted','write_scope':task['write_scope'],
                 'dependencies':task['dependencies'],'assignee':actor['id'],'requirement_refs':task.get('requirement_refs',[])},fx,n,con)
             saved=self.cmd_checkpoint_change(s,actor,{'change_id':change['id'],'version':change['version'],

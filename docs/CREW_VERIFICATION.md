@@ -100,9 +100,12 @@ working, pause or report a failed or blocked outcome with intermediate files.
 To complete, it delegates a direct `verify` task on the saved candidate, grants
 write access only to the report paths, then cites `verification_task_id` in its
 report. A different Bot and principal must perform an independent check.
-The submitter and direct contributors to the chosen changes (including previous
-assignees through handoffs) cannot be the independent verifier. This checks
-recorded identities, not the independence of models or companies.
+The submitter, selected contributors, their predecessors and contributors
+through nested integrations or explicitly inherited outputs cannot perform the
+independent check. Contributors to other alternatives remain eligible. New Crew
+changes record their producing task. Older changes use known task links and
+recorded change authors and assignees. Untracked external authors, copied
+files and organizational or model independence cannot be inferred.
 Without `independent`, the same Bot can run the registered tool on its own
 candidate in this attempt.
 

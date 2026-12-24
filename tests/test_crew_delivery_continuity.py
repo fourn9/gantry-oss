@@ -150,3 +150,50 @@ class DeliveryContinuityTests(unittest.TestCase):
         self.assertEqual(self.get(check)['task']['output_state'],cp['state']['id'])
         self.assertFalse(receipt['formal_adoption'])
         self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_independent_reviewer_excludes_nested_authors_but_not_other_departments(self):
+        # The designer's change is packaged by a manager before it reaches the lead.
+        c = self.c
+        c.owner.call('bind_development_bot', {'session_id':c.sid,'bot_id':'mechanical',
+            'principal_id':'mechanical','version':2,'write_scope':c.tool_scope,'can_assign':True,
+            'can_integrate':True,'enabled':True})
+        top = c.task('lead', kind='integrate', write_scope=c.tool_scope, submission_checks=PLAN)['id']
+        def submit(role, ref, **updates):
+            report = c.answer(**updates)
+            report.pop('edits')
+            return c.clients[role].call('finish_bot_task', {**ref,'report':report})['task']
+        def candidate(task):
+            change = self.get(task)['task']['change_id']
+            parent = self.get(task)['task']['parent_task_id']
+            item = next(r['change'] for r in self.get(parent)['candidate_changes'] if r['change']['id']==change)
+            return {'id':change,'version':item['version']}
+        with c.worker('lead',lambda *_:None) as lead, c.worker('mechanical',lambda *_:None) as mgr:
+            mid = submit('lead',self.claim('lead', top, lead),status='waiting',assignments=[
+                c.assignment('mechanical',kind='integrate',write_scope=c.tool_scope)])['children'][0]
+            leaf = submit('mechanical', self.claim('mechanical',mid,mgr),status='waiting',assignments=[
+                c.assignment('designer',kind='develop',write_scope=['mechanical.txt'])])['children'][0]
+            with c.worker('designer',lambda *_:{'output':c.answer(edits=[
+                    {'path':'mechanical.txt','content':'nested design'}])}) as worker:
+                self.assertEqual(worker.tick()[0]['task']['status'], 'completed')
+            submit('mechanical',self.claim('mechanical',mid,mgr),integrate_changes=[candidate(leaf)])
+            ref = self.claim('lead',top,lead)
+            saved = c.clients['lead'].call('integrate_bot_task',{**ref,'state_id':c.base['id'],
+                'changes':[candidate(mid)],'summary':'Integrate department result'})['state']
+            def verify(role):
+                return submit('lead',ref,status='waiting',assignments=[c.assignment(role,kind='verify',
+                    state_id=saved['id'],write_scope=['stress.json'],dependencies=['mechanical.txt'])])
+            with self.assertRaises(Fault) as conflict:
+                verify('designer')
+            self.assertEqual(conflict.exception.code,'unauthorized')
+            self.assertEqual(verify('control')['status'], 'waiting')
+            self.assertTrue(c.owner.call('replay')['matched'])
+            # Another request can import this same shared change by ID, with
+            # no parent/child or selection edges of its own.
+            other = c.task('lead',kind='integrate',write_scope=c.tool_scope,submission_checks=PLAN)['id']
+            ref = self.claim('lead',other,lead)
+            saved = c.clients['lead'].call('integrate_bot_task',{**ref,'state_id':c.base['id'],
+                'changes':[candidate(mid)],'summary':'Reuse shared work'})['state']
+            with self.assertRaises(Fault) as conflict:
+                verify('designer')
+            self.assertEqual(conflict.exception.code,'unauthorized')
+            self.assertTrue(c.owner.call('replay')['matched'])

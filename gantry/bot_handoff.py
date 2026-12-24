@@ -141,7 +141,7 @@ class BotHandoffMixin:
         if not old.get('output_state'): return
         source=s['dev_states'][old['output_state']]
         original=s['dev_changes'][old['change_id']]['base_state'] if old.get('change_id') else old['state_id']
-        candidate=self.cmd_begin_change(s,actor,{'state_id':original,'title':old['title'],
+        candidate=self._bd_begin_change(s,actor,successor,{'state_id':original,'title':old['title'],
             'purpose':'Continue acknowledged handoff '+h['id'],'write_scope':old['write_scope'],
             'dependencies':old['dependencies'],'assignee':actor['id'],'requirement_refs':old.get('requirement_refs',[])},fx,n,con)
         saved=self.cmd_checkpoint_change(s,actor,{'change_id':candidate['id'],'version':candidate['version'],
