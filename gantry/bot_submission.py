@@ -64,6 +64,14 @@ def recheck_measurement(core, s, task, con):
             and not any(m['blocking'] and m['status'] != 'resolved' for m in core._bd_messages(s, parent, con))
             and request == measurement_request(core, s, task),
             'stale_basis', 'Reassess the delegated measurement')
+    binding = core._bd_binding(s, parent['session_id'], parent['bot_id'])
+    principal = s['principals'].get(parent['principal_id'])
+    require(principal and principal.get('enabled', True) and binding['enabled'] and binding['can_assign']
+            and binding['principal_id'] == parent['principal_id']
+            and binding['version'] == parent['stamp']['binding']
+            and core._bd_subordinate(s, parent['bot_id'], task['bot_id']),
+            'stale_basis', 'Delegation changed before measurement')
+    core._bd_actor(s, principal, parent['session_id'], parent['bot_id'])
     check_reviewer(s, parent, task['bot_id'], task['principal_id'], 'stale_basis')
 
 

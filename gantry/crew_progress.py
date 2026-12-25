@@ -174,10 +174,29 @@ def _include_return(context, full):
         return
 
 
+def _delegable(full, target, paths):
+    from .development import in_scope
+    task = full['task']
+    team = {item['binding']['bot_id']: item for item in full['team']}
+    seen = set()
+    while target and target not in seen:
+        node = team.get(target)
+        if not node or not node['bot']['enabled'] or not node['binding']['enabled']:
+            return False
+        binding = node['binding']
+        if target == task['bot_id']:
+            return bool(seen and binding['can_assign'] and binding['principal_id'] == task['principal_id'])
+        if not seen and (binding['principal_id'] == task['principal_id']
+                         or not all(in_scope(p, binding['write_scope']) for p in paths)):
+            return False
+        seen.add(target)
+        target = node['bot'].get('parent_bot_id')
+    return False
+
+
 def prepare(full, shown, workspace, args):
     from .contracts import validate
     from .connection_policy import clean_bytes
-    from .development import in_scope
     validate(args, PREPARE)
     require(_manager(full) and 'prepare_candidate' in shown['action_schemas'],
             'scope_denied', 'No independent candidate request available')
@@ -188,11 +207,8 @@ def prepare(full, shown, workspace, args):
     hashes = _inline_hashes(full, shown['files'], inputs)
     require(len(set(paths)) == len(paths) and set(paths) <= set(hashes),
             'scope_denied', 'Use distinct editable inputs from the exact shown revision')
-    require(any(item['binding']['bot_id'] == args['verify_with']
-                and item['binding']['principal_id'] != task['principal_id']
-                and item['bot']['enabled']
-                and all(in_scope(p, item['binding']['write_scope']) for p in reports)
-                for item in full['team']), 'scope_denied', 'Choose a separate authorized verifier')
+    require(_delegable(full, args['verify_with'], reports),
+            'scope_denied', 'Choose a separate authorized verifier in your reporting line')
     try:
         require(len(canonical(args).encode()) <= 48000, 'invalid_input', 'Reduce the candidate size')
     except UnicodeError:
@@ -217,6 +233,7 @@ def prepare(full, shown, workspace, args):
 def resume(plan, full):
     task = full['task']
     if not (_manager(full) and plan['task'] == task['id'] and plan['attempt'] == task['attempt']
+            and _delegable(full, plan['assignment']['bot_id'], plan['assignment']['write_scope'])
             and plan['discussion'] == task['discussion_version']
             and plan['state_id'] == full['development']['state']['id']):
         return None

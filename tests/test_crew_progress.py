@@ -319,3 +319,47 @@ class Progress(unittest.TestCase):
                       {'assignments': [job, job]}, {'unverified': ['Pending', 'New issue']}, {'followups': []}):
             with self.assertRaises(Fault):
                 check_dispatch({**report, **extra})
+
+    def test_disabling_parent_delegation_invalidates_automatic_check(self):
+        c = self.c
+        self.configure('designer', self.policy)
+        child_id = self.delegate()
+        c.owner.call('bind_development_bot', {'session_id': c.sid, 'bot_id': 'mechanical',
+            'principal_id': 'mechanical', 'version': 2, 'write_scope': c.tool_scope,
+            'can_assign': False, 'can_integrate': False, 'enabled': True})
+        replies = []
+        def inspect(ctx, *_):
+            replies.append(ctx.get('last_result'))
+            return c.action('finish', c.answer(status='blocked'))
+        with c.worker('designer', inspect) as worker:
+            worker.tick()
+        view = c.owner.call('get_bot_task', {'task_id': child_id})
+        self.assertFalse([a for a in view['actions'] if a['kind']=='tool'])
+        self.assertNotIn('verified_submission', view['task'])
+        self.assertFalse(any(r and r.get('evidence_publication') for r in replies))
+
+    def test_reject_non_subordinate_before_writing_any_candidate_bytes(self):
+        c = self.c
+        self.configure('mechanical', {})
+        self.start()
+        original = c.clients['mechanical'].call
+        def adapter(operation, args=None, key=None):
+            result = original(operation, args, key)
+            if operation == 'refresh_bot_task':
+                # Simulate a reviewer moved to a different reporting line.
+                for peer in result['team']:
+                    if peer['binding']['bot_id'] == 'designer':
+                        peer['bot']['parent_bot_id'] = 'lead'
+            return result
+        c.clients['mechanical'].call = adapter
+        seen = []
+        def choose(ctx, *_):
+            seen.append(ctx)
+            if len(seen) == 1:
+                return c.action('prepare_candidate', self.proposal())
+            return c.action('finish', c.answer(status='blocked'))
+        parent = self.tick('mechanical', choose)
+        self.assertEqual(parent['status'], 'blocked')
+        self.assertEqual(seen[-1]['last_result']['error'], 'scope_denied')
+        self.assertEqual(seen[-1]['files']['mechanical.txt'], seen[0]['files']['mechanical.txt'])
+        self.assertFalse(parent['children'])
