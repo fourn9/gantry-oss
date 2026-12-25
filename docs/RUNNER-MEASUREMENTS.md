@@ -1,5 +1,7 @@
 # Carry measurement evidence into a design revision
 
+See [Engineering briefs and physical evidence](ENGINEERING_BRIEF.md) for versioned measurement decisions, delta reads and guarded handoffs.
+
 Open the shared revision in Studio and select the **Measurements** summary beside the revision note, or open **Checks**. Each recorded check has an action for the selected version. Expand **Evidence** to see the source result and the reason for reuse or re-execution. A CAD length can still describe an unchanged CAD file after a controller edit. A travel-limit check that also reads the controller needs to run on the new combination. The source's numerical result can be a failing observation.
 
 API clients receive the same guidance in `get_development_state.measurement_plan` and `studio_work.selected.measurement_plan`. Use the target state ID on the plan and the source state ID on each observation. Handle an empty plan as lack of recorded Runner evidence. A partial plan indicates incomplete history or a bounded response. A missing source must be treated as requiring evidence. Formal verification and adoption use their own fields.

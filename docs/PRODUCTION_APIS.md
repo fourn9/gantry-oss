@@ -1,5 +1,7 @@
 # Engineering and Platform APIs
 
+See [Engineering briefs and physical evidence](ENGINEERING_BRIEF.md) for versioned measurement decisions, delta reads and guarded handoffs.
+
 Both APIs use the same ledger, immutable artifact revisions, project permissions and development sessions. Engineering serves people and agents doing the work. Platform serves teams embedding Gantry in their own tools. They also support projects with no factory or serial numbers.
 
 ## Try the production workflow locally

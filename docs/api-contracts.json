@@ -6194,7 +6194,7 @@
     }
   },
   "get_engineering_context": {
-    "description": "Read a bounded, version-bound engineering brief with scope, gaps, test plan and any factory incident.",
+    "description": "Set purpose to plan, verify or handoff for strict per-measurement decisions, missing evidence and waits. Omit for legacy context.",
     "schema": {
       "additionalProperties": false,
       "properties": {
@@ -6209,10 +6209,24 @@
         "intent": {
           "type": "object"
         },
+        "purpose": {
+          "enum": [
+            "plan",
+            "verify",
+            "handoff"
+          ]
+        },
+        "since": {
+          "maxLength": 32768,
+          "type": "string"
+        },
         "state_id": {
           "maxLength": 160,
           "minLength": 1,
           "type": "string"
+        },
+        "with_cursor": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -11838,6 +11852,38 @@
         "basis": {
           "type": "object"
         },
+        "engineering_basis": {
+          "additionalProperties": false,
+          "properties": {
+            "baseline_state_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "fingerprint": {
+              "maxLength": 64,
+              "minLength": 64,
+              "type": "string"
+            },
+            "purpose": {
+              "enum": [
+                "plan",
+                "verify",
+                "handoff"
+              ]
+            },
+            "state_id": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "state_id",
+            "baseline_state_id",
+            "purpose",
+            "fingerprint"
+          ],
+          "type": "object"
+        },
         "intent": {
           "type": "object"
         },
@@ -12683,6 +12729,53 @@
       "type": "object"
     }
   },
+  "search_engineering_knowledge": {
+    "description": "Search original paths or small UTF-8 files. A task permits separately labelled shared advice, never verification.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "after_path": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "after_share": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "query": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "task_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "text": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state_id",
+        "query"
+      ],
+      "type": "object"
+    }
+  },
   "select_development_state": {
     "description": "select development state",
     "schema": {
@@ -12952,6 +13045,38 @@
         "change_id": {
           "minLength": 1,
           "type": "string"
+        },
+        "engineering_basis": {
+          "additionalProperties": false,
+          "properties": {
+            "baseline_state_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "fingerprint": {
+              "maxLength": 64,
+              "minLength": 64,
+              "type": "string"
+            },
+            "purpose": {
+              "enum": [
+                "plan",
+                "verify",
+                "handoff"
+              ]
+            },
+            "state_id": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "state_id",
+            "baseline_state_id",
+            "purpose",
+            "fingerprint"
+          ],
+          "type": "object"
         },
         "intent": {
           "type": "object"
@@ -14846,6 +14971,38 @@
         "change_id": {
           "minLength": 1,
           "type": "string"
+        },
+        "engineering_basis": {
+          "additionalProperties": false,
+          "properties": {
+            "baseline_state_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "fingerprint": {
+              "maxLength": 64,
+              "minLength": 64,
+              "type": "string"
+            },
+            "purpose": {
+              "enum": [
+                "plan",
+                "verify",
+                "handoff"
+              ]
+            },
+            "state_id": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "state_id",
+            "baseline_state_id",
+            "purpose",
+            "fingerprint"
+          ],
+          "type": "object"
         },
         "intent": {
           "type": "object"
