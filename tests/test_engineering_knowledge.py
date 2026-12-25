@@ -74,3 +74,19 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(item['id'],mid)
         self.assertIn('replacement_or_contradiction',item['invalidation'])
         self.assertEqual(item['use'],'recheck')
+
+    def test_withheld_correction_never_turns_an_updated_lesson_into_a_clean_one(self):
+        from unittest.mock import patch
+        mid = self.teach()
+        new = self.teach(observation='Withdrawn details',strategy='Check routing',contradicts=[mid])
+        task = self.task('mechanical')
+        lookup = self.c.service._learning_source
+        def restricted(s,actor,selected,key):
+            if key==new:
+                raise Fault('unauthorized','Cannot inspect this source')
+            return lookup(s,actor,selected,key)
+        with patch.object(self.c.service,'_learning_source',side_effect=restricted):
+            found = self.find('spacers',task)
+        self.assertNotIn(new,str(found))
+        self.assertNotIn('Withdrawn details',str(found))
+        self.assertEqual(found['lessons'][0]['use'],'recheck')

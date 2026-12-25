@@ -13,6 +13,24 @@ def _pick(row, keys):
     return {k:row[k] for k in keys.split() if k in row}
 
 
+def _confirmed(row, proof):
+    """Name only comparisons made against the selected revision, never fill gaps."""
+    if row['decision'] == 'hold':
+        return []
+    changes = set(row['decision_reasons'])
+    matched = []
+    if 'subject_binding_changed' not in changes and row.get('target_subject') == proof['subject']:
+        matched.extend(('unit', 'assembly', 'configuration'))
+    if 'check_definition_changed' not in changes:
+        matched.extend(('conditions', 'criterion', 'procedure', 'requirement'))
+        if 'input_changed' not in changes:
+            matched.append('direct_inputs')
+        if ('observed_dependency_changed' not in changes and
+                proof['coverage'] == 'attested_for_declared_branches'):
+            matched.append('branch_inputs')
+    return matched
+
+
 def measurement(row, purpose):
     item = _pick(row, 'check_id plan_path decision source_state_id execution_id status')
     item['reasons'] = row['decision_reasons']
@@ -25,6 +43,8 @@ def measurement(row, purpose):
     if proof:
         missing = sorted(proof['declared']['branches'].keys() - proof['observed']['branches'].keys())
         item.update(coverage=proof['coverage'], missing_branches=missing,
+                    input_paths=sorted(row['inputs']), confirmed_unchanged=_confirmed(row, proof),
+                    prerequisites=sorted({p for v in proof['declared']['branches'].values() for p in v}),
                     declared_branches=sorted(proof['declared']['branches']),
                     observed_branches=sorted(proof['observed']['branches']))
         # An approved recipe identifies an operation, never execution authority.
@@ -38,7 +58,6 @@ def measurement(row, purpose):
             item['comparisons'] = row['comparisons']
         elif purpose == 'plan':
             item['components'] = proof['components']
-            item['prerequisites'] = sorted({p for v in proof['declared']['branches'].values() for p in v})
     return item
 
 

@@ -74,6 +74,23 @@ class EngineeringBriefTests(BriefFixture):
         self.assertIn('scope',r['measurements'][0])
         self.assertNotIn('scope',self.read()['measurements'][0])
 
+    def test_positive_match_includes_basis_in_handoff_and_excludes_changed_dependencies(self):
+        self.scoped()
+        self.capture()
+        row, = self.read()['measurements']
+        self.assertEqual(row['input_paths'],['input.txt','probe.py'])
+        self.assertIn('pose.txt',row['prerequisites'])
+        self.assertIn('assembly',row['confirmed_unchanged'])
+        self.assertIn('branch_inputs',row['confirmed_unchanged'])
+        moved = self.change(**{'pose.txt':'south'})
+        row, = self.read(moved)['measurements']
+        self.assertNotIn('branch_inputs',row['confirmed_unchanged'])
+        self.assertIn('assembly',row['confirmed_unchanged'])
+        self.trace['branches'].pop('load')
+        self.capture()
+        row, = self.read()['measurements']
+        self.assertFalse(row['confirmed_unchanged'])
+
     def test_missing_legacy_and_failed_execution(self):
         self.prepare()
         self.assertEqual(self.read()['measurement_outcome'],'hold')

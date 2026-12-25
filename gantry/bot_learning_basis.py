@@ -6,13 +6,22 @@ from .model import Fault, digest, require
 
 def corrections(core, s, actor, task, mid, con):
     result = []
+    withheld = False
     for source, relation in con.execute(
             'SELECT source,relation FROM crew_corrections WHERE target=? ORDER BY source,relation', (mid,)):
         try:
             core._learning_source(s, actor, task, source)
         except Fault:
+            # No private correction ID, author, text or count may be disclosed.
+            # A correction already shared into this organization cannot become
+            # a clean bill of health when its underlying source is withdrawn.
+            _, org = core._persistent_identity(s,task['bot_id'])
+            if digest([org['id'],source]) in s.get('organization_memories',{}):
+                withheld = True
             continue
         result.append({'kind': relation, 'memory_id': source})
+    if withheld:
+        result.append({'kind':'recheck_required','memory_id':''})
     return result
 
 
@@ -195,12 +204,20 @@ def basis_check(core, s, actor, task, con, plan, decisions):
         if (set(flags)!=set(old['applicability_flags']) or links!=old['related_updates']
                 or checks!=old.get('peer_checks',[])):
             changed.append(old['id'])
-    links = decision_basis.engineering_links(state)
-    # Spatial or scoped-map effects cannot be disproved by path disjointness.
-    if state_maps(s,state['id']):
-        links.append(([],[]))
+    links = None
     count = 0
     for source in _discoveries(core,s,actor,task,con,plan):
+        if links is None:
+            from .engineering_context import assess
+            from .measurement_evidence import measurement_plan
+            links = decision_basis.engineering_links(state)
+            # Spatial or scoped-map effects cannot be disproved by path disjointness.
+            if state_maps(s,state['id']):
+                links.append(([],[]))
+            if con.execute("SELECT 1 FROM records WHERE collection='runner_measurements' AND session_id=? LIMIT 1",
+                           (task['session_id'],)).fetchone():
+                live = measurement_plan(core,s,actor,con,state,manifest,assess(state['context'],manifest))
+                links.extend(decision_basis.measurement_links(live))
         relation = decision_basis.relation(s, {**task,'dependencies':list(watched)}, state,active,source,links)
         if relation=='disjoint':
             count += 1

@@ -55,6 +55,23 @@ def engineering_links(state):
     return edges
 
 
+def measurement_links(plan):
+    """A shared physical premise can couple otherwise disjoint digital inputs."""
+    if plan['partial']:
+        return [([],[])]
+    edges = []
+    for item in plan['items']:
+        proof = item.get('scope_evidence') or {}
+        if (proof.get('coverage')!='attested_for_declared_branches'
+                or item.get('decision')=='hold' or 'check_definition_changed' in item.get('reasons',[])):
+            return [([],[])]
+        spec = proof['declared']
+        paths = [*item['inputs'],spec['subject_path'],item['plan_path']]
+        paths.extend(path for branch in spec['branches'].values() for path in branch)
+        edges.append((paths,paths))
+    return edges
+
+
 def relation(s, task, state, active, memory, links):
     lesson = memory.get('lesson') or {}
     targets = set(memory.get('used_memories',[]))

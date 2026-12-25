@@ -83,3 +83,14 @@ class PlanBasisTests(unittest.TestCase):
         self.assertEqual(dependency_relation(['parts/'], ['parts/motor/a'], []), 'dependent')
         self.assertEqual(dependency_relation(['board.sch'], ['log.txt'], graph), 'disjoint')
         self.assertEqual(dependency_relation(['board.sch'], [], graph), 'unknown')
+
+    def test_indirect_measurement_and_subject_relations_survive_registration(self):
+        from gantry.decision_basis import measurement_links, dependency_relation
+        row = dict(plan_path='plan.json',inputs={'control':'1'},
+                   scope_evidence={'declared':dict(subject_path='assembly',
+                        branches={'run':['tilt']}),'coverage':'attested_for_declared_branches'})
+        links = measurement_links(dict(items=[row],partial=False))
+        self.assertEqual(dependency_relation(['control'],['tilt'],links),'dependent')
+        self.assertEqual(dependency_relation(['assembly'],['control'],links),'dependent')
+        for info in (dict(items=[],partial=True),dict(items=[{}],partial=False)):
+            self.assertEqual(dependency_relation(['control'],['tilt'],measurement_links(info)),'unknown')
