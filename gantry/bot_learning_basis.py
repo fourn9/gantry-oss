@@ -1,7 +1,7 @@
 """Bind experience to the inputs actually used, separately from Bot-authored prose."""
 import json
 
-from .model import Fault, digest
+from .model import Fault, digest, require
 
 
 def corrections(core, s, actor, task, mid, con):
@@ -154,31 +154,88 @@ def material(memory):
         'requirement_refs', 'bot_id', 'principal_id', 'applicability', 'limitations', 'evidence', 'self_assessment')})
 
 
-def plan_staleness(core, s, actor, task, con):
-    if not task.get('learning_plan_id'):
-        return None
-    plan = s['bot_learning_plans'][task['learning_plan_id']]
-    if plan['attempt'] != task['attempt'] or plan['status'] != 'completed':
-        return None
-    active = {d['memory_id'] for d in plan['output']['decisions'] if d['use'] != 'reject'}
-    cache = {}
-    changed = []
-    # An edit produced by this task is not itself a retraction of the plan that
-    # motivated the edit. Recheck against the pinned inputs, plus *new* evidence.
-    manifest = core._manifest(s, s['dev_states'][plan['state_id']]['snapshot'])
+def _discoveries(core, s, actor, task, con, plan):
+    # Query new ownership and share events, not just a re-ranked top K. This also
+    # finds an old memory newly shared after planning and avoids lexical filters.
+    bot, org = core._persistent_identity(s, task['bot_id'])
+    known = {m['id'] for m in plan['recall']['items']}
+    for table, owner in (('bot_memories',bot['id']), ('organization_memories',org['id'])):
+        changes = con.execute('SELECT id FROM records WHERE collection=? AND subject_id=? AND created_seq>? '
+            'ORDER BY created_seq,id LIMIT 501',(table,owner,plan['created_seq'])).fetchall()
+        require(len(changes)<=500,'evidence_required','Too many new sources. Review a fresh scope before acting')
+        for (key,) in changes:
+            mid = key if table=='bot_memories' else s[table][key]['memory_id']
+            if mid in known:
+                continue
+            known.add(mid)
+            try:
+                yield core._learning_source(s,actor,task,mid)
+            except Fault as exc:
+                if exc.code!='unauthorized':
+                    raise
+
+
+def basis_check(core, s, actor, task, con, plan, decisions):
+    """One fence for submission and execution. A rank change is not a correction."""
+    from . import decision_basis
     from .bot_learning_recall import context_basis
+    from .design_assessment import state_maps
+    active = {d['memory_id'] for d in decisions if d['use']!='reject'}
+    state = s['dev_states'][plan['state_id']]
+    manifest = core._manifest(s,state['snapshot'])
     basis = context_basis(s, task, plan['state_id'])
     environment = s['bot_runtimes'][task['bot_id']]['environment_hash']
+    changed, cache, watched = [], {}, set(task['dependencies'])
     for old in plan['recall']['items']:
         memory = core._learning_source(s, actor, task, old['id'])
         if old['id'] not in active:
             continue
-        flags, links, checks = conditions(core, s, actor, task, memory, con, manifest, basis, environment, cache)
-        if (set(flags) != set(old['applicability_flags']) or links != old['related_updates']
-                or checks != old.get('peer_checks', [])):
+        watched.update(old.get('input_hashes',{}))
+        flags, links, checks = conditions(core,s,actor,task,memory,con,manifest,basis,environment,cache)
+        if (set(flags)!=set(old['applicability_flags']) or links!=old['related_updates']
+                or checks!=old.get('peer_checks',[])):
             changed.append(old['id'])
-    if changed:
-        return {'replan_reason': 'experience_changed', 'previous_plan_id': plan['id'], 'memory_ids': changed}
+    links = decision_basis.engineering_links(state)
+    # Spatial or scoped-map effects cannot be disproved by path disjointness.
+    if state_maps(s,state['id']):
+        links.append(([],[]))
+    count = 0
+    for source in _discoveries(core,s,actor,task,con,plan):
+        relation = decision_basis.relation(s, {**task,'dependencies':list(watched)}, state,active,source,links)
+        if relation=='disjoint':
+            count += 1
+        else:
+            changed.append(source['id'])
+    require(len(changed)<=40,'evidence_required','Too many material changes. Review the unresolved scope')
+    return {'memory_ids':sorted(changed),'discovery_only':count}
+
+
+def pending_changes(core, s, actor, task, con):
+    """A retry must see material additions even if its top-K page is full."""
+    hit = con.execute("SELECT id FROM records WHERE collection='bot_learning_plans' AND subject_id=? "
+        "AND COALESCE(json_extract(body,'$.value.task_id'),json_extract(body,'$.task_id'))=? "
+        "ORDER BY created_seq DESC,id DESC LIMIT 1",(task['bot_id'],task['id'])).fetchone()
+    if not hit: return []
+    old = s['bot_learning_plans'][hit[0]]
+    if (old['status']!='pending' or old['attempt']!=task['attempt']
+            or old['state_id']!=task.get('output_state',task['state_id'])):
+        return []
+    changed = basis_check(core,s,actor,task,con,old,
+        [{'memory_id':item['id'],'use':'recheck'} for item in old['recall']['items']])['memory_ids']
+    required = sorted(set(changed).union(old['query'].get('reassess_ids', ())))
+    require(len(required)<=40,'evidence_required','Narrow the unresolved scope before retrying')
+    return required
+
+
+def plan_staleness(core, s, actor, task, con):
+    if not task.get('learning_plan_id'):
+        return None
+    plan = s['bot_learning_plans'][task['learning_plan_id']]
+    if plan['attempt']!=task['attempt'] or plan['status']!='completed':
+        return None
+    check = basis_check(core,s,actor,task,con,plan,plan['output']['decisions'])
+    if check['memory_ids']:
+        return {'replan_reason':'experience_changed','previous_plan_id':plan['id'],'memory_ids':check['memory_ids']}
 
 
 def followthrough(s, task, record, plan, uses):

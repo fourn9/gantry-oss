@@ -2,7 +2,7 @@
 import copy
 
 from . import bot_learning_contracts  # Registers API contracts.
-from .bot_learning_basis import captured_inputs, followthrough, plan_staleness
+from .bot_learning_basis import basis_check, captured_inputs, followthrough, pending_changes, plan_staleness
 from .bot_learning_recall import recall, context_basis
 from .model import digest, require, uid
 
@@ -33,11 +33,10 @@ class BotLearningMixin:
         task = self._bd_checked(s, actor, a, con)
         limit = min(a.get('limit', 20), 40)
         reassess = plan_staleness(self, s, actor, task, con)
-        if reassess:
-            limit = max(limit, len(reassess['memory_ids']))
-        query = {'after': a.get('after', ''), 'limit': limit}
-        if reassess:
-            query['reassess_ids'] = reassess['memory_ids']
+        required = reassess['memory_ids'] if reassess else pending_changes(self,s,actor,task,con)
+        query = {'after': a.get('after', ''), 'limit': max(limit,len(required))}
+        if required:
+            query['reassess_ids'] = required
         packet = dict(id=uid('bplan'), subject_id=task['bot_id'], task_id=task['id'],
             session_id=task['session_id'], bot_id=task['bot_id'], principal_id=actor['id'],
             attempt=task['attempt'], status='pending', stamp=copy.deepcopy(task['stamp']),
@@ -88,10 +87,11 @@ class BotLearningMixin:
         if expected:
             require(packet.get('reassessment') == plan_staleness(self, s, actor, task, con),
                     'stale_basis', 'The previous plan received another correction', replan_reason='experience_changed')
-        current = recall(self, s, actor, task, con, **packet['query'])
-        require(current['source_digest'] == packet['recall']['source_digest'], 'stale_basis', 'Experience changed; prepare a new plan',
-                replan_reason='experience_changed')
-        available = {m['id']: m for m in current['items']}
+        check = basis_check(self,s,actor,task,con,packet,a['output']['decisions'])
+        require(not check['memory_ids'], 'stale_basis','Decision evidence changed; reassess the affected sources',
+                replan_reason='experience_changed',memory_ids=check['memory_ids'])
+        packet['basis_check'] = check
+        available = {m['id']: m for m in packet['recall']['items']}
         seen = set()
         for decision in a['output']['decisions']:
             mid = decision['memory_id']
