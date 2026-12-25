@@ -141,6 +141,7 @@ Gantry preserves original captured data. It does not infer complete cross-tool d
 | I want to… | Read |
 | --- | --- |
 | Connect an agent and review a change | [Agent setup](docs/AGENTS.md) |
+| Plan work under uncertainty and send a candidate for independent verification | [Engineering planning and Crew handoffs](docs/CREW_PROGRESS.md) |
 | Investigate a production failure or embed Gantry | [Engineering and Platform APIs](docs/PRODUCTION_APIS.md) |
 | Import, share or restore a project | [Guided onboarding](docs/GUIDED_ONBOARDING.md) · [Connected workspaces](docs/CONNECTED_WORKSPACE.md) |
 | Link requirements, changes and checks | [Requirement traceability](docs/REQUIREMENT_TRACEABILITY.md) · [Design change loop](docs/DESIGN_CHANGE_LOOP.md) |

@@ -14,8 +14,8 @@ This extends the Crew organization and engineering evidence specifications. The 
 
 Use Python 3.11+ standard library and existing Gantry contracts, e.g. `require(condition, 'invalid_input', message)`. Keep changes additive, opt in to local execution and pin policy in the runtime definition. Restrict work, byte counts and identifiers. Do not add a DB migration, provider, permissions, hardware operations, or routes for automatic approval. Treat model commands, documents and measurements as separate trust domains. Roll back by removing the optional Worker policy and using the existing single-action calls. Retain all issued records.
 
-- [ ] Run focused red/green tests for each capability with `python -m unittest discover -s tests -p 'test_crew_progress*.py'` and `python -m unittest discover -s tests -p 'test_engineering_progress*.py'`.
-- [ ] Exercise saved-candidate verification, plan changes, interruptions, no authorization and the legacy path.
-- [ ] Compare bounded searches to independent small enumerations. Confirm API and Worker parity.
-- [ ] Run `python -m unittest discover -s tests -p 'test_*.py' -q`, `python -m gantry.security_check`, `node --test tests/test_*.mjs`, `node --test website/tests/*.mjs`, and a package smoke check.
-- [ ] Review documentation, performance boundaries, defensive validation and owner-facing fallback.
+- [x] Run focused red/green tests for each capability with `python -m unittest discover -s tests -p 'test_crew_progress*.py'` and `python -m unittest discover -s tests -p 'test_engineering_progress*.py'`.
+- [x] Exercise saved-candidate verification, plan changes, interruptions, no authorization and the legacy path.
+- [x] Compare bounded searches to independent small enumerations. Confirm API and Worker parity.
+- [x] Run `python -m unittest discover -s tests -p 'test_*.py' -q`, `python -m gantry.security_check`, `node --test tests/test_*.mjs`, `node --test website/tests/*.mjs`, and a package smoke check.
+- [x] Review documentation, performance boundaries, defensive validation and owner-facing fallback.

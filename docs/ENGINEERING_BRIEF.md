@@ -1,5 +1,7 @@
 # Deciding what to check after a change
 
+To find what can proceed before a missing observation arrives, specify a versioned `progress_path` on a full `plan` read. See [scoped work assistance](CREW_PROGRESS.md) for the shared Crew contract, input example, optional consultation costs and future variant comparison. The projection gives no credit toward verification.
+
 Use `get_engineering_context` with a saved `state_id` and a `purpose`. The same read is available through the Engineering and Platform surfaces, the command interface and the Python clients. The first parent is the default comparison, or the state itself at the root. Pass `baseline_state_id` to select another authorized baseline.
 
 - `plan` identifies affected components, direct and indirect input paths, current authorized recipes and unresolved premises.
