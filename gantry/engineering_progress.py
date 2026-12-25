@@ -39,10 +39,18 @@ QUESTION = _object({'id': LABEL, 'to': LABEL, 'mandatory': {'type': 'boolean'},
                     'responses': _mapping(_mapping({'type': 'integer', 'minimum': 0, 'maximum': 1000}))})
 CONSULTATION = _object({'weights': _mapping({'type': 'integer', 'minimum': 1, 'maximum': 10**6}),
                         'rework_ms': _mapping(_mapping(MILLIS)), 'questions': _list(QUESTION, 8)})
+CATEGORIES = ('changes', 'checks', 'handoffs')
+BURDEN = _object({'setup_ms': MILLIS, **{k: _list(LABEL, 24, 0) for k in CATEGORIES}})
+PORTFOLIO = _object({'existing': _list(LABEL, 12, 0), 'burden': _mapping(BURDEN),
+                     'unit_ms': _object({k: MILLIS for k in ('variants', *CATEGORIES)})})
+COORD = {'type': 'integer', 'minimum': -10**9, 'maximum': 10**9}
+SIZING = _object({'unit': LABEL, 'origin': COORD, 'pitch': {**COORD, 'minimum': 1},
+                  'margin': {**COORD, 'minimum': 0}, 'ranges': _mapping(_list(COORD, 2, 2))})
 SCHEMA = _object({'version': {'type': 'integer', 'enum': [1]}, 'complete': {'type': 'boolean'},
                   'sources': _list(SOURCE, 64), 'requirement_refs': REFS,
                   'scenarios': _list(SCENARIO, 16), 'designs': _list(DESIGN, 12),
-                  'consultation': CONSULTATION}, optional=('consultation',))
+                  'consultation': CONSULTATION, 'portfolio': PORTFOLIO, 'sizing': SIZING},
+                 optional=('consultation', 'portfolio', 'sizing'))
 
 
 def _distinct(values):
@@ -60,7 +68,19 @@ def _validate(data):
         Store.safe_name(item['path'])
         require(re.fullmatch('[a-f0-9]{64}', item['sha256']), 'invalid_input', 'Use SHA-256 content digests')
     scenarios = set(_distinct(s['id'] for s in data['scenarios']))
-    _distinct(d['id'] for d in data['designs'])
+    designs = set(_distinct(d['id'] for d in data['designs']))
+    if 'portfolio' in data:
+        p = data['portfolio']
+        require(set(_distinct(p['existing'])) <= designs and p['burden'].keys() <= designs,
+                'invalid_input', 'Unknown portfolio design')
+        for row in p['burden'].values():
+            for k in CATEGORIES:
+                _distinct(row[k])
+    if 'sizing' in data:
+        axis = data['sizing']
+        _distinct([axis['unit']])
+        require(axis['ranges'].keys() <= scenarios and all(l <= r for l, r in axis['ranges'].values()),
+                'invalid_input', 'Specify ordered ranges for declared scenarios')
     groups = {}
     for s in data['scenarios']:
         for key in _distinct(s['signals']):
@@ -115,15 +135,22 @@ def analyze(data):
 
 
 def _analyze(data, groups, complete):
+    from .engineering_future import coverage, settings
     result = {'status': 'incomplete', 'verified': False, 'formal_adoption': False,
               'scope': 'Declared possibilities only. No measurement, permission or accepted design.'}
     if 'consultation' in data:
         result['consultation'] = _questions(data, complete)
+    if 'sizing' in data:
+        result['sizing'] = settings(data['sizing'], groups, complete)
     if not complete:
+        if 'portfolio' in data:
+            result['portfolio'] = {'status': 'incomplete'}
         return result
     designs = data['designs']
     policies = {d['id']: {k: _common(d, members) for k, members in groups.items()} for d in designs}
     blocked = sorted(k for k in groups if not any(p[k] for p in policies.values()))
+    if 'portfolio' in data:
+        result['portfolio'] = coverage(data['portfolio'], policies, sorted(groups), CATEGORIES)
     impossible = sorted(s['id'] for s in data['scenarios']
                         if not any(d['responses'][s['id']] for d in designs))
     # One early choice must work across observations. At the later stage

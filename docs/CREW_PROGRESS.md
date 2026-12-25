@@ -84,3 +84,31 @@ The optional `consultation` member uses declared scenario weights and the wall-t
 Each row of possible replies is a conditional distribution in thousandths. Gantry compares the least expected rework before asking with the sum of the best attainable losses for each possible reply, weighted by the joint distribution. Subtract only the non-overlapping wait. The example saves an estimated 1,500 ms. The integer numerator and denominator preserve the exact net result. Costs and probabilities are customer estimates. There is no hidden default accuracy or inferred speedup.
 
 Compare one proposed question at a time. Treat `ask`, `defer` and `tie` as guidance for the Bot. Recalculate after an answer. A missing estimate yields `unknown`; mandatory questions retain `required` even when expensive. Required reviews, safety checks and live authority always apply. A probability is never evidence of a physical pass.
+
+## Compare alternative assemblies
+
+Add a `portfolio` to the same plan to compare future work after the signal is observed.
+
+```json
+{
+  "existing":["left-bracket","right-bracket"],
+  "unit_ms":{"variants":10,"changes":8,"checks":5,"handoffs":3},
+  "burden":{
+    "left-bracket":{"setup_ms":0,"changes":["left-part"],"checks":["program"],"handoffs":["design"]},
+    "right-bracket":{"setup_ms":0,"changes":["right-part"],"checks":["program"],"handoffs":["assembly"]}
+  }
+}
+```
+
+Declare one row for every design. Only reuse a work ID in the same category when it denotes the same piece of work, such as writing a common test program once. Give actual measurements against different variants different IDs. Gantry enumerates at most 4,095 nonempty subsets. It charges setup per selected design plus the declared unit rates times distinct counts. It requires a design and a compatible response for every observation. It reports witnesses for the existing and minimum-cost sets, and the number tied. Ties favor fewer variants and then sorted IDs. An infeasible reference has no savings estimate. This is a work estimate. It does not compute elapsed critical-path time or alter verification obligations.
+
+For a new adjustable dimension use `sizing` independently of the design library.
+
+```json
+{
+  "unit":"um","origin":-1,"pitch":2,"margin":1,
+  "ranges":{"left":[-5,3],"right":[1,7]}
+}
+```
+
+Use integers in the same unit. Intersect the closed acceptable intervals by observation, shrink both ends by the margin and snap inwards on the grid. The example needs two positions, 1 and 5. The algorithm takes the right endpoint of the earliest-ending remaining interval, then discards intervals containing that point. The disjoint witness intervals are a lower bound equal to the number of settings returned. An empty interval blocks coverage. Unknown inputs return `incomplete`. This independent one-dimensional estimate cannot establish feasibility across coupled dimensions or override the top-level status.
