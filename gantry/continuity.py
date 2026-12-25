@@ -213,8 +213,11 @@ class ContinuityMixin:
     def cmd_share_change(self, s, actor, a, fx, n, con):
         change = self._change(s, actor, a); self.allowed(actor, 'record')
         require(change['checkpoints'], 'invalid_state', 'Checkpoint before sharing')
+        from .engineering_brief import recheck
+        basis = recheck(self,s,actor,a,change['head'],con,{'handoff'})
         receipt = dict(id=uid('share'), session_id=change['session_id'], state_id=change['head'],
             change_id=change['id'], change_version=change['version'], actor=actor['id'], at=self.clock())
+        if basis: receipt['engineering_basis'] = basis
         self._dev_save(s, fx, 'dev_shares', receipt)
         change.update(sharing='shared', version=change['version']+1)
         self._dev_save(s, fx, 'dev_changes', change)

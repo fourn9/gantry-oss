@@ -34,8 +34,10 @@ class _Surface(Client):
     def tool_inputs(self, project_id, snapshot):
         return self.call('get_tool_inputs',dict(project_id=project_id,snapshot=snapshot))
 
-    def context(self, state_id, *, baseline_state_id=None):
+    def context(self, state_id, *, baseline_state_id=None, purpose=None):
         args = {'state_id':state_id}
+        if purpose is not None:
+            args['purpose'] = purpose
         if baseline_state_id:
             args['baseline_state_id'] = baseline_state_id
         return self.call('get_engineering_context',args)
@@ -62,9 +64,11 @@ class EngineeringClient(_Surface):
         return self.call('request_unit_checks', dict(action_id=action_id,expected_head=expected_head,
                                                   station=station,stage=stage),key)
 
-    def request_check(self, state_id, *, recipe, recipe_hash, verdict_file, title, rationale, acceptance, key):
+    def request_check(self, state_id, *, recipe, recipe_hash, verdict_file, title, rationale, acceptance, key,
+                      engineering_basis=None):
         return self.call('request_engineering_check',dict(state_id=state_id,recipe=recipe,recipe_hash=recipe_hash,
-                         verdict_file=verdict_file,title=title,rationale=rationale,acceptance=acceptance),key)
+                         verdict_file=verdict_file,title=title,rationale=rationale,acceptance=acceptance,
+                         **({'engineering_basis':engineering_basis} if engineering_basis is not None else {})),key)
 
 
 class PlatformClient(_Surface):

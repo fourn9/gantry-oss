@@ -2,6 +2,7 @@
 from .development import in_scope
 from .model import canonical, require
 from .production_records import safe_payload
+from . import engineering_brief
 
 
 def brief(plan):
@@ -55,6 +56,10 @@ class EngineeringMixin:
             parent = s['dev_states'][state['parents'][0]]
             if parent['session_id']==d['id']:
                 base = parent['id']
+        if a.get('purpose'):
+            report = self.cmd_get_design_assessment(s,actor,
+                {'baseline_state_id':base or state['id'],'state_id':state['id']}, [],[],con)
+            return engineering_brief.build(self,s,actor,detail,d,report,a['purpose'])
         assessment = None
         if base:
             report = self.cmd_get_design_assessment(s, actor, {'baseline_state_id':base,'state_id':state['id']}, [],[],con)
@@ -84,6 +89,7 @@ class EngineeringMixin:
         d = self._dev_session(s,actor,state['session_id'])
         require(d.get('active_state')==state['id'] and d['recipes'].get(a['recipe'])==a['recipe_hash'],
                 'stale_basis','Refresh the active state and delegated recipe')
+        engineering_brief.recheck(self,s,actor,a,state['id'],con,{'plan','verify'})
         return self._request_verdict(s,actor,d,state,a,a['verdict_file'],fx,n,con)
 
     def _request_verdict(self, s, actor, session, state, request, output, fx, n, con, *, process_id=None):

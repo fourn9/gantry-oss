@@ -1,13 +1,13 @@
 """Shared JSON contracts for direct engineering and embedded applications."""
-from .contracts import CONTRACTS, register
+from .contracts import CONTRACTS, register, ENGINEERING_BASIS, ENGINEERING_PURPOSE
 from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE, fields, items
 
 register('describe_api', {'surface':{'enum':['engineering','platform']},'operation':ID}, ['surface'],
          'List operations within the credential ceiling or retrieve a single input contract. Object access is checked separately.')
-register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID}, ['state_id'],
-         'Read a bounded, version-bound engineering brief with scope, gaps, test plan and any factory incident.')
+register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpose':ENGINEERING_PURPOSE}, ['state_id'],
+         'Set purpose to plan, verify or handoff for strict per-measurement decisions, missing evidence and waits. Omit for legacy context.')
 CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
-register('request_engineering_check', CHECK, CHECK,
+register('request_engineering_check', {**CHECK,'engineering_basis':ENGINEERING_BASIS}, CHECK,
          'Propose a delegated check on an exact active state with a new verdict output. Does not launch a process.')
 register('project_events', {**PROJECT, **PAGE}, PROJECT,
          'Read committed project changes in ledger order. Persist the cursor only after consumption.')
