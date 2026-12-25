@@ -62,7 +62,7 @@ class RunnerMeasurementTests(unittest.TestCase):
                                               'reason':'Measure this saved checkpoint'})
         self.base, self.snapshot = st, st['snapshot']
 
-    def record(self, change_receipt=None, omit_capture=False, **finish_args):
+    def record(self, change_receipt=None, omit_capture=False, scope_observation=None, **finish_args):
         detail = self.detail()
         m = next(x for x in detail['milestones'] if x['generation'] == detail['session']['generation'] and x['status']=='pending')
         contract = self.contract()
@@ -75,6 +75,8 @@ class RunnerMeasurementTests(unittest.TestCase):
         report.update(status='completed',inputs=inputs,limitations=['Recorded bench scope'],
             measurements={'width':{'value':19,'unit':'mm'}})
         if 'requirement_refs' in self.check: report['requirement_refs'] = self.check['requirement_refs']
+        if scope_observation is not None:
+            report['scope_observation'] = scope_observation
         output = canonical(report)
         receipt = {'version':1,'job_id':'job_a','execution_id':e['id'],'plan_path':'plan.json',
             'plan_sha256':self.config['plan_sha256'],'check_id':'width','inputs':inputs,

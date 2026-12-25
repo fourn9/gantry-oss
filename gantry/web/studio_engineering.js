@@ -51,7 +51,7 @@ export function measurementReview(detail,sourceURL){
    const evaluator=item.bindings?.evaluator;
    const reusable=item.applicability==='reusable';
    return `<tr><td>${e(item.check_id)}${sourceLink?`<small>Source · ${sourceLink}</small>`:''}</td>
-     <td><strong>${reusable?'Reuse measurement':source?'Run again':'Run check'}</strong>${reusable?samples:''}
+     <td><strong>${item.applicability==='hold'?'Resolve evidence gap':reusable?'Reuse measurement':source?'Run again':'Run check'}</strong>${reusable?samples:''}
      <details><summary>Evidence</summary>${item.action?`<p>${e(item.action)}</p>`:''}
      ${reasons?`<small>${reasons}</small>`:''}${changes?`<ul>${changes}</ul>`:''}
      ${item.status?`<small>Source result: ${e(item.status)}</small>`:''}${reusable?'':samples}

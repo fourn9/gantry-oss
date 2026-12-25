@@ -8,6 +8,7 @@ from .manifest_store import file_info
 from .model import Fault, canonical, digest, require
 from .physical_evidence import evaluate, measurement_check, scoped_measurement_plan, validate_measurement_recipe
 from .requirement_traceability import stale_refs
+from . import measurement_scope
 
 MAX_STATES = 32
 MAX_ROWS = 64
@@ -45,6 +46,8 @@ def _observation(service, row, e, c, config, manifests):
            'plan_changed_or_missing')
     plan = _saved_json(service, before, row['plan_path'], 1024**2)
     check = measurement_check(plan, row['check_id'], row['plan_path'])
+    if 'evidence_scope' in check:
+        row['scope_required'] = True
     paths = check['inputs']
     report = check['report']
     _check(report in c['expected_outputs'] and report in c['completion']['required_files'], 'report_not_declared')
@@ -85,7 +88,8 @@ def _observation(service, row, e, c, config, manifests):
            'measurement_receipt_mismatch')
     report_hash = after.get(report, {}).get('hash')
     _check(report_hash and cap.get('report_sha256') == report_hash, 'report_hash_mismatch')
-    result = evaluate(check, _saved_json(service, after, report, 1024**2), row['inputs'])
+    raw_report = _saved_json(service, after, report, 1024**2)
+    result = evaluate(check, raw_report, row['inputs'])
     _check(result['status'] in {'pass','fail'}, 'report_inputs_or_measurements_invalid')
     comparisons = [{'criterion':item['criterion'],'observation':{k:item['observation'][k] for k in ('value','unit')},
                     'status':item['status']} for item in result['comparisons']]
@@ -96,6 +100,11 @@ def _observation(service, row, e, c, config, manifests):
                limitations=result['limitations'])
     row['bindings'].update(details)
     row['check_requirement_refs'] = refs
+    if row.get('scope_required'):
+        proof, flags = measurement_scope.capture_scope(check, raw_report, before, after,
+            lambda path: _saved_json(service, before, path, 16384))
+        row['scope_evidence'] = proof
+        row['capture_reasons'].extend(flags)
     for key in details:
         if _unknown_binding(details[key]):
             row['capture_reasons'].append(key+'_unverified')
@@ -149,6 +158,7 @@ def record_measurement(service, s, actor, fx, con, e, c, session, pointer):
         except (Fault, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError, OSError) as exc:
             row['capture_reasons'].append(exc.code if isinstance(exc,Fault) else 'measurement_file_invalid')
     if len(canonical(row).encode()) > MAX_ROW_BYTES:
+        row.pop('scope_evidence', None)
         row.update(inputs={}, comparisons=[], status='unknown', limitations=[], bindings={'coverage':'unknown'},
                    requirement_refs=[], capture_reasons=['measurement_details_too_large'])
     service._dev_save(s, fx, 'runner_measurements', row)
@@ -268,6 +278,12 @@ class _EvidenceFiles:
         files.extend((row['source_snapshot'],path,False) for path in row['inputs'])
         files.append((row['output_snapshot'],row['report_path'],True))
         files.extend((row['logs_snapshot'],path,True) for path in ('measurement.json','receipt.json'))
+        if row.get('scope_evidence'):
+            declaration = row['scope_evidence']['declared']
+            paths = {p for branch in declaration['branches'].values() for p in branch}
+            paths.add(declaration['subject_path'])
+            files.extend((row['source_snapshot'], path, True) for path in sorted(paths))
+            files.extend(((row['source_snapshot'], row['plan_path'], True), (row['logs_snapshot'], 'recipe.json', True)))
         for revision, path, verify in files:
             reason = self.check(file_info(con, revision, path), verify)
             if reason: return reason
@@ -446,12 +462,23 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
         if len(newest_states) > 1: item['reasons'].append('conflicting_ancestor_measurements')
         if result['partial'] and row['state_id'] != state['id']:
             item['reasons'].append('measurement_history_partial')
-        if not item['reasons']:
+        if row.get('scope_required') and available and plan_path in target_plans:
+            try:
+                check = measurement_check(target_plans[plan_path], row['check_id'], plan_path)
+                evaluate(check, None, manifest)
+                if any(_unknown_binding(check[key]) for key in ('conditions','environment','evaluator')):
+                    item['reasons'].append('target_conditions_unverified')
+                measurement_scope.compare_scope(item, check, manifest, evidence_files)
+            except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
+                item['reasons'].append(exc.code if isinstance(exc, Fault) else 'scope_unavailable')
+        if not item['reasons'] or (available and row.get('scope_evidence')):
             reason = evidence_files.check_row(con,row,manifest)
             if reason: item['reasons'].append(reason)
+        item['reasons'] = list(dict.fromkeys(item['reasons']))
         reusable = not item['reasons']
         item.update(applicability='reusable' if reusable else 'rerun',
             action='Use this observation for the recorded criterion.' if reusable else 'Run this check on the selected saved inputs.')
+        measurement_scope.finalize(item, result['partial'])
         size = len(canonical(item).encode())
         if budget+size > MAX_VIEW_BYTES:
             result['partial'] = True
@@ -472,9 +499,14 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
                 'changes':[], 'source_state_id':None,'source_snapshot':None,'execution_id':None,
                 'status':'unknown','comparisons':[], 'inputs':{}, 'action':'Run this check on the selected saved inputs.'}
         if plan_path: item['plan_path'] = plan_path
+        measurement_scope.finalize(item, result['partial'])
         budget += len(canonical(item).encode())
         if len(result['items']) >= MAX_ROWS or budget > MAX_VIEW_BYTES:
             result['partial'] = True
             break
         result['items'].append(item)
+    # The last row may be the first to exhaust the budget or reveal a hidden source.
+    if result['partial']:
+        for item in result['items']:
+            measurement_scope.finalize(item, True)
     return result
