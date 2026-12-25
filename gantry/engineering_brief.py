@@ -1,10 +1,12 @@
 """Current, actor-scoped projections. Decisions and acceptance stay with authorized callers."""
 from .model import Fault, canonical, digest, require
 from .requirement_traceability import stale_refs
+from .engineering_index import impacts
 
 ROW_LIMIT = 64
 SECTION_LIMIT = 66000  # reserve envelope and cursor space below the 96 KiB response limit
-GROUPS = ('measurements','requirements','open_checks','changes','dependencies','wait_for','gaps','components')
+GROUPS = ('measurements','requirements','open_checks','changes','dependencies','missing_dependencies',
+          'wait_for','gaps','components','impacts')
 
 
 def _pick(row, keys):
@@ -146,12 +148,17 @@ def build(core, s, actor, detail, session, assessment, purpose):
         gaps.extend('unmet:'+r['requirement_id'] for r in assessment['requirements']['items'] if r['status']!='met')
     gaps = sorted(set(gaps))
     dep = detail['engineering'].get('dependency_impact',{})
+    projected = [measurement(row,purpose) for row in rows]
     sections, omissions = _bound(dict(
-        measurements=[measurement(row,purpose) for row in rows],
+        measurements=projected,
         requirements=[_pick(r,'requirement_id revision_id current_revision status gaps description')
                       for r in detail['requirement_coverage']['items']],
         open_checks=[_pick(c,'id required status components reasons') for c in assessment['open_checks']],
         changes=assessment['changes'], dependencies=dep.get('reasons',[]),
+        missing_dependencies=[_pick(row,'plan_path check_id missing_branches reasons')
+                              for row in projected if row['decision']=='hold'],
+        impacts=impacts(core._impact_index,authority(s,actor,session),detail,
+                        assessment['changes'][:ROW_LIMIT+1]) if not assessment['partial'] else [],
         wait_for=list(_wait(rows,handoff,gaps,change.get('assignee','design_owner'))),
         gaps=gaps, components=assessment['impact']['affected_components']))
     if assessment['partial']: omissions.append('assessment')

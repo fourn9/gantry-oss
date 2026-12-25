@@ -71,13 +71,13 @@ def _coverage(spec, observed, subject_hash, before, after):
         flags.append('physical_state_mismatch')
     if observed['branches'].keys() != spec['branches'].keys():
         flags.append('branch_coverage_incomplete')
+    _valid(all(isinstance(trace,dict) and set(trace)=={'trace_id','dependencies'}
+               and _id(trace['trace_id']) and isinstance(trace['dependencies'],dict)
+               for trace in observed['branches'].values()),'scope_observation_invalid')
     for branch, declared in spec['branches'].items():
         if branch not in observed['branches']:
             continue
         trace = observed['branches'][branch]
-        _valid(isinstance(trace,dict) and set(trace) == {'trace_id','dependencies'}
-               and _id(trace['trace_id']) and isinstance(trace['dependencies'],dict),
-               'scope_observation_invalid')
         actual = trace['dependencies']
         if set(declared) != actual.keys():
             flags.append('dependency_coverage_incomplete')

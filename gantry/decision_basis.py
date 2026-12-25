@@ -48,7 +48,7 @@ def engineering_links(state):
     inputs = {c['id']:list(c['inputs']) for c in env.get('components',[])}
     edges = [(paths,paths) for paths in inputs.values()]
     for link in env.get('dependencies',[]):
-        edges.append((inputs[link['prerequisite']],inputs[link['dependent']]))
+        edges.append((list(link['inputs']),inputs[link['dependent']]))
     for check in env.get('checks',[]):
         paths = [p for cid in check['components'] for p in inputs[cid]]
         edges.append((paths,list(check['inputs'])))

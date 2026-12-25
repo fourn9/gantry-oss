@@ -56,6 +56,9 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
              "outcomes", "operations", "restore_artifact", "read_artifact_chunk", "verify", "work", "context", "events", "export", "identity", "review_context", "development_state", "mentor_context", "check_execution"}
 
     def __init__(self, directory, clock=None):
+        from .engineering_index import ImpactCache, ComponentIndex
+        self._component_index = ComponentIndex()
+        self._impact_index = ImpactCache()
         self.store = Store(directory)
         self.clock = clock or (lambda: time.time_ns() // 1000000)
 

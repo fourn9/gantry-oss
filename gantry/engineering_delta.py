@@ -14,7 +14,7 @@ from .engineering_brief import authority
 from .model import canonical, digest, Fault, require
 
 # Always resend current gaps, unresolved dependency edges and waiters.
-BULK = ('measurements','requirements','open_checks','changes','components')
+BULK = ('measurements','requirements','open_checks','changes','components','impacts')
 MAX_AGE_MS = 24*3600*1000
 MAX_CURSOR = 24000
 
@@ -33,7 +33,7 @@ def _restore(core,s,actor,token,scope,now):
         if not hmac.compare_digest(tag, _signature(actor,data)):
             return None
         old = json.loads(data)
-        if (old['scope']!=scope or not 0 <= now-old['at'] <= MAX_AGE_MS
+        if (old['scope']!=scope or set(old['hashes'])!=set(BULK) or not 0 <= now-old['at'] <= MAX_AGE_MS
                 or not 0 <= s['seq']-old['seq'] <= 4096):
             return None
         for sid in set(old['states']):
