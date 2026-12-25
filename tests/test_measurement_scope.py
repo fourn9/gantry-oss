@@ -153,3 +153,24 @@ class MeasurementScopeTests(ScopedFixture):
         unscoped = self.revise_plan(lambda p:p['checks'][0].pop('evidence_scope'))
         row, = self.view(unscoped)['items']
         self.assertEqual(row['decision'],'hold')
+
+    def test_direct_input_integrity_before_scoped_reuse(self):
+        self.scoped()
+        self.capture()
+        first, = self.view(self.base)['items']
+        blob = self.service.store.blobs/first['inputs']['probe.py']
+        raw = blob.read_bytes()
+        try:
+            blob.write_bytes(bytes([raw[0]^1])+raw[1:])
+            row, = self.call('get_engineering_context',{'state_id':self.base['id'],'purpose':'verify'})['measurements']
+            self.assertEqual(row['decision'],'hold')
+            self.assertIn('source_evidence_checksum_failed',row['reasons'])
+        finally:
+            blob.write_bytes(raw)
+
+    def test_binary_compatibility_still_exposes_evidence_warning(self):
+        self.prepare()
+        self.record()
+        plan = self.call('get_engineering_context',{'state_id':self.base['id']})['measurement_plan']
+        self.assertEqual(plan['items'][0]['decision'],'hold')
+        self.assertIn('scope_not_recorded',plan['items'][0]['decision_reasons'])

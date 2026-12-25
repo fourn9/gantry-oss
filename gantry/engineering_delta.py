@@ -6,7 +6,6 @@ are a transport optimization only, never authority for a decision or a write.
 import base64
 from collections import defaultdict, deque
 import copy
-import hashlib
 import hmac
 import json
 

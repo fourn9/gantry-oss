@@ -35,7 +35,7 @@ def handoff_index(source):
         current = (plan.get('target_state_id') == result['current_state_id']
                    and all('decision' in r and 'decision_reasons' in r for r in rows))
         values = [measurement(r,'handoff') for r in rows] if current else []
-        info = page(values,'/development/measurement_plan/items',budget=3000,original=rows)
+        info = page(values,'/development/measurement_plan/items',budget=6000,original=rows)
         info['partial'] = bool(not current or plan.get('partial') or info['omitted'])
         result.update(measurements=info,measurement_outcome=outcome(rows,info['partial']))
     if source.get('handoff') and source['task'].get('handoff_from'):

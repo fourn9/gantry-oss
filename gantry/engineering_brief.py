@@ -24,7 +24,14 @@ def measurement(row, purpose):
     proof = row.get('scope_evidence')
     if proof:
         missing = sorted(proof['declared']['branches'].keys() - proof['observed']['branches'].keys())
-        item.update(coverage=proof['coverage'], missing_branches=missing)
+        item.update(coverage=proof['coverage'], missing_branches=missing,
+                    declared_branches=sorted(proof['declared']['branches']),
+                    observed_branches=sorted(proof['observed']['branches']))
+        # An approved recipe identifies an operation, never execution authority.
+        approved = row.get('target_recipe_hash') == row.get('recipe_hash') and row.get('recipe')
+        item['approved_recipe'] = row.get('target_recipe') or approved or None
+        if item['approved_recipe']:
+            item['approved_recipe_hash'] = row['target_recipe_hash']
         if purpose == 'verify':
             item['scope'] = {**proof, 'bindings':row['bindings'], 'target_subject':row.get('target_subject'),
                              'inputs':row['inputs'], 'requirements':row['requirement_refs']}

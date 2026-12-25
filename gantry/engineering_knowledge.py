@@ -74,7 +74,8 @@ def _lessons(core,s,actor,state,task,manifest,query,after,con):
         lesson = memory['lesson']
         if not any(query in str(x).casefold() for x in (
                 memory['observation'],memory['applicability'],*memory.get('paths',[]),
-                lesson['strategy'],lesson['when_to_use'],*lesson['when_not_to_use'],*lesson['tags'])):
+                lesson.get('strategy',''),lesson.get('when_to_use',''),*lesson.get('when_not_to_use',[]),
+                *lesson.get('tags',[]))):
             continue
         flags, links, _ = conditions(core,s,actor,task,memory,con,manifest,basis,env,cache)
         if stale_refs(s,memory.get('requirement_refs') or []):
@@ -82,11 +83,11 @@ def _lessons(core,s,actor,state,task,manifest,query,after,con):
         version = digest(memory)
         info = dict(id=mid,revision=version,share_id=share,kind='derived_advice',
                     use='recheck' if flags else 'consider',invalidation=flags,updates=links,
-                    observation=memory['observation'],strategy=lesson['strategy'],
-                    when_to_use=lesson['when_to_use'],when_not_to_use=lesson['when_not_to_use'],
+                    observation=memory['observation'],strategy=lesson.get('strategy'),
+                    when_to_use=lesson.get('when_to_use'),when_not_to_use=lesson.get('when_not_to_use',[]),
                     source=dict(bot_id=memory['bot_id'],reflection_id=memory['reflection_id'],
                                 created_seq=memory['created_seq'],state_id=source['id'],snapshot=source['snapshot'],
-                                evidence=lesson['evidence'],inputs=memory.get('input_hashes',{}),
+                                evidence=lesson.get('evidence',[]),inputs=memory.get('input_hashes',{}),
                                 requirements=memory.get('requirement_refs',[])))
         size = len(canonical(info).encode())
         if size>48000:

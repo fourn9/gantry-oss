@@ -128,6 +128,9 @@ def _input(context, workspace):
         context['learning_plan'] = planning_view(context['learning_plan'])
     manifest = context['development'].pop('manifest')
     context['development'].pop('diffs', None)
+    # handoff_index below is the one bounded view for inference. The complete
+    # authorized rows remain at its JSON pointer in the immutable source.
+    context['development'].pop('measurement_plan', None)
     # Restore receipts contain one hash per file and are proof of transfer, not
     # engineering input. Keep their count and exact source in the saved context.
     for key in ('restores', 'shares', 'adoptions', 'evaluations'):

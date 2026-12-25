@@ -274,8 +274,9 @@ class _EvidenceFiles:
         return self.json_cache[key]
 
     def check_row(self, con, row, target_manifest):
-        files = [(row['source_snapshot'],row['plan_path'],False), (row['logs_snapshot'],'recipe.json',False)]
-        files.extend((row['source_snapshot'],path,False) for path in row['inputs'])
+        scoped = bool(row.get('scope_evidence'))
+        files = [(row['source_snapshot'],row['plan_path'],scoped), (row['logs_snapshot'],'recipe.json',scoped)]
+        files.extend((row['source_snapshot'],path,scoped) for path in row['inputs'])
         files.append((row['output_snapshot'],row['report_path'],True))
         files.extend((row['logs_snapshot'],path,True) for path in ('measurement.json','receipt.json'))
         if row.get('scope_evidence'):
@@ -283,12 +284,11 @@ class _EvidenceFiles:
             paths = {p for branch in declaration['branches'].values() for p in branch}
             paths.add(declaration['subject_path'])
             files.extend((row['source_snapshot'], path, True) for path in sorted(paths))
-            files.extend(((row['source_snapshot'], row['plan_path'], True), (row['logs_snapshot'], 'recipe.json', True)))
         for revision, path, verify in files:
             reason = self.check(file_info(con, revision, path), verify)
             if reason: return reason
         for path in [row['plan_path'],*row['inputs']]:
-            reason = self.check(target_manifest.get(path))
+            reason = self.check(target_manifest.get(path),verify=scoped)
             if reason: return reason
         return None
 

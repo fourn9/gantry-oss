@@ -9,7 +9,11 @@ def brief(plan):
     """Avoid returning full manifests and opaque dataset rows to every agent."""
     rows = plan.get('items', [])
     items = [{k:row[k] for k in ('check_id','plan_path','applicability','reasons','source_state_id',
-                                 'execution_id','status','action') if k in row} for row in rows[:30]]
+                                 'execution_id','status','action','decision','decision_reasons') if k in row}
+             for row in rows[:30]]
+    for item in items:
+        if item.get('decision')=='hold':
+            item['action'] = 'Resolve missing or conflicting evidence before deciding.'
     return {'items':items, 'partial':bool(plan.get('partial') or len(rows)>len(items))}
 
 

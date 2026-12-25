@@ -30,7 +30,7 @@ export function measurementLabel(selected){
  const plan=versionMeasurements(selected);
  if(!plan)return '';
  const items=array(plan.items);
- const reusable=items.filter(item=>item.applicability==='reusable').length;
+ const reusable=plan.partial?0:items.filter(item=>(item.decision??item.applicability)==='reusable').length;
  const parts=[reusable && `${reusable} reusable`,items.length-reusable && `${items.length-reusable} to check`,plan.partial && 'partial history'].filter(Boolean);
  return ['Measurements',...parts].join(' · ');
 }
@@ -46,13 +46,14 @@ export function measurementReview(detail,sourceURL){
    const samples=array(item.comparisons).filter(row=>row.observation).map(row=>
      `<small>${e(row.criterion.metric)} · ${e(row.observation.value)} ${e(row.observation.unit)}</small>`).join('');
    const changes=array(item.changes).map(row=>`<li>${e(row.path)} <code title="${e(row.before||'')}">${e(row.before?short(row.before):'missing')}</code> → <code title="${e(row.after||'')}">${e(row.after?short(row.after):'missing')}</code></li>`).join('');
-   const reasons=array(item.reasons).map(reason=>e(String(reason).replaceAll('_',' '))).join(' · ');
+   const reasons=array(item.decision_reasons??item.reasons).map(reason=>e(String(reason).replaceAll('_',' '))).join(' · ');
    const inputs=Object.entries(item.inputs||{}).map(([path,hash])=>`<li>${e(path)} <code title="${e(hash)}">${e(short(hash))}</code></li>`).join('');
    const evaluator=item.bindings?.evaluator;
-   const reusable=item.applicability==='reusable';
+   const decision=plan.partial?'hold':item.decision??item.applicability;
+   const reusable=decision==='reusable';
    return `<tr><td>${e(item.check_id)}${sourceLink?`<small>Source · ${sourceLink}</small>`:''}</td>
-     <td><strong>${item.applicability==='hold'?'Resolve evidence gap':reusable?'Reuse measurement':source?'Run again':'Run check'}</strong>${reusable?samples:''}
-     <details><summary>Evidence</summary>${item.action?`<p>${e(item.action)}</p>`:''}
+     <td><strong>${decision==='hold'?'Resolve evidence gap':reusable?'Reuse measurement':source?'Run again':'Run check'}</strong>${reusable?samples:''}
+     <details><summary>Evidence</summary>${item.action&&decision!=='hold'?`<p>${e(item.action)}</p>`:''}
      ${reasons?`<small>${reasons}</small>`:''}${changes?`<ul>${changes}</ul>`:''}
      ${item.status?`<small>Source result: ${e(item.status)}</small>`:''}${reusable?'':samples}
      ${evaluator?.name?`<small>Evaluator: ${e(evaluator.name)} ${e(evaluator.version||'')}</small>`:''}
