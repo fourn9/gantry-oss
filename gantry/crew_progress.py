@@ -31,6 +31,7 @@ def _blocked(full):
     progress = full.get('work_progress')
     return (task.get('studio_mode') == 'ask' or task.get('reply_request_id') or full.get('production')
             or (progress is not None and progress['status'] not in ('common', 'conditional'))
+            or (progress is not None and progress.get('consultation', {}).get('required'))
             or full.get('replan_required') or task.get('experience_check')
             or any(m['blocking'] and m['status'] != 'resolved' for m in full['messages'])
             or any(q['status'] == 'open' for q in full.get('consultations', [])))

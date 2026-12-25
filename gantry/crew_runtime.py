@@ -452,7 +452,9 @@ def action_input(full, workspace, config, last_result, number):
         crew_progress.offer(context, full, workspace)
         if 'work_progress' in full:
             context['instruction'] += (' work_progress is a bounded projection of declared scenarios. '
-                'Observe its limits. Do not use it as verification, permission or a requirement waiver.')
+                'Observe its limits. Do not use it as verification, permission or a requirement waiver. '
+                'For consultation, prioritize required questions. Optional net_ms estimates concern reversible '
+                'work only. Choose the question and recipient yourself via ask after checking current team and replies.')
     _fit_optional_previews(context, list(full['development']['manifest']), limit=480000)
     if len(canonical(context).encode()) > 480000 and last_result is not None:
         context['last_result'] = {'truncated': True, 'sha256': digest(last_result),

@@ -28,9 +28,21 @@ SOURCE = _object({'path': {'type': 'string', 'minLength': 1, 'maxLength': 512},
 SCENARIO = _object({'id': LABEL, 'signals': _list(LABEL, 8)})
 DESIGN = _object({'id': LABEL, 'steps': _list(LABEL, 12, 0),
                   'responses': {'type': 'object', 'additionalProperties': _list(LABEL, 16, 0)}})
+
+
+def _mapping(value):
+    return {'type': 'object', 'additionalProperties': value}
+
+
+QUESTION = _object({'id': LABEL, 'to': LABEL, 'mandatory': {'type': 'boolean'},
+                    'wait_ms': MILLIS, 'overlap_ms': MILLIS,
+                    'responses': _mapping(_mapping({'type': 'integer', 'minimum': 0, 'maximum': 1000}))})
+CONSULTATION = _object({'weights': _mapping({'type': 'integer', 'minimum': 1, 'maximum': 10**6}),
+                        'rework_ms': _mapping(_mapping(MILLIS)), 'questions': _list(QUESTION, 8)})
 SCHEMA = _object({'version': {'type': 'integer', 'enum': [1]}, 'complete': {'type': 'boolean'},
                   'sources': _list(SOURCE, 64), 'requirement_refs': REFS,
-                  'scenarios': _list(SCENARIO, 16), 'designs': _list(DESIGN, 12)})
+                  'scenarios': _list(SCENARIO, 16), 'designs': _list(DESIGN, 12),
+                  'consultation': CONSULTATION}, optional=('consultation',))
 
 
 def _distinct(values):
@@ -81,10 +93,32 @@ def _prefixes(designs, policies, signals):
     return [list(prefix) for prefix in sorted(valid - parents)]
 
 
+def _questions(data, complete):
+    from .engineering_consultation import price
+    consultation = data['consultation']
+    _distinct(q['id'] for q in consultation['questions'])
+    for q in consultation['questions']:
+        _distinct([q['to']])
+        replies = set()
+        for conditional in q['responses'].values():
+            labels = _distinct(conditional)
+            require(sum(conditional.values()) == 1000 and all(len(k) <= 48 for k in labels),
+                    'invalid_input', 'Reply probabilities use thousandths and sum to 1000 per scenario')
+            replies.update(labels)
+        require(len(replies) <= 16, 'invalid_input', 'Reduce distinct replies')
+    return price(consultation, {s['id'] for s in data['scenarios']},
+                 {d['id'] for d in data['designs']}, complete)
+
+
 def analyze(data):
-    groups, complete = _validate(data)
+    return _analyze(data, *_validate(data))
+
+
+def _analyze(data, groups, complete):
     result = {'status': 'incomplete', 'verified': False, 'formal_adoption': False,
               'scope': 'Declared possibilities only. No measurement, permission or accepted design.'}
+    if 'consultation' in data:
+        result['consultation'] = _questions(data, complete)
     if not complete:
         return result
     designs = data['designs']
@@ -140,14 +174,14 @@ def project(core, s, actor, detail, con, path):
     try:
         raw = b''.join(core.store.verified_parts(info))
         data = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
-        _validate(data)
+        groups, complete = _validate(data)
         if (any(src['path'] == path or manifest.get(src['path'], {}).get('hash') != src['sha256']
                 for src in data['sources']) or (detail.get('tool_inputs') or {}).get('blocked')):
             return hold('stale_inputs')
         refs = state['context'].get('requirement_refs', [])
         if sorted(data['requirement_refs'], key=canonical) != sorted(refs, key=canonical) or stale_refs(s, refs):
             return hold('stale_requirements')
-        result = {**analyze(data), 'source': source, 'requirements_linked': bool(refs)}
+        result = {**_analyze(data, groups, complete), 'source': source, 'requirements_linked': bool(refs)}
         if len(canonical(result).encode()) > MAX_RESULT:
             return hold('scope_too_large')
         return result

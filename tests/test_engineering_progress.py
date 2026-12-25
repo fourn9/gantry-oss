@@ -160,3 +160,69 @@ class ProgressRoundTripTests(unittest.TestCase):
             client = EngineeringClient('http://127.0.0.1:8081', 'test')
             client.context('rev1', purpose='plan', progress_path='p.json')
             self.assertEqual(op.call_args.args[2], {'state_id': 'rev1', 'purpose': 'plan', 'progress_path': 'p.json'})
+
+def consultation():
+    p = scenario()
+    p['consultation'] = {
+        'weights': {'left': 1, 'right': 1},
+        'rework_ms': {'a': {'left': 0, 'right': 10000}, 'b': {'left': 10000, 'right': 0}},
+        'questions': [{'id': 'orientation', 'to': 'mechanical', 'mandatory': False,
+                       'wait_ms': 3500, 'overlap_ms': 2000,
+                       'responses': {'left': {'L': 800, 'R': 200}, 'right': {'L': 200, 'R': 800}}}]}
+    return p
+
+
+class ConsultationTests(unittest.TestCase):
+    def price(self, p):
+        from gantry.engineering_progress import analyze
+        result = analyze(p)
+        self.assertTrue(result['consultation']['advisory'])
+        return result['consultation']['questions'][0]
+
+    def test_noisy_information_is_valued_by_rework_avoided(self):
+        p = consultation()
+        row = self.price(p)
+        self.assertEqual(row['before_ms'], 5000)
+        self.assertEqual(row['after_ms'], 2000)
+        self.assertEqual(row['serial_delay_ms'], 1500)
+        self.assertEqual(row['net_ms'], 1500)
+        self.assertEqual(row['recommendation'], 'ask')
+        p['consultation']['questions'][0]['overlap_ms'] = 500
+        self.assertEqual(self.price(p)['recommendation'], 'tie')
+        p['consultation']['questions'][0]['overlap_ms'] = 0
+        self.assertEqual(self.price(p)['recommendation'], 'defer')
+        p['consultation']['questions'][0]['mandatory'] = True
+        self.assertEqual(self.price(p)['recommendation'], 'required')
+
+    def test_a_distinct_answer_can_have_no_decision_value(self):
+        p = consultation()
+        p['consultation']['weights']['left'] = 100
+        row = self.price(p)
+        self.assertEqual(row['before_ms'], row['after_ms'])
+        self.assertEqual(row['net_ms'], -1500)
+        p['consultation']['questions'][0]['responses']['left']['R'] = 300
+        with self.assertRaises(Fault):
+            self.price(p)
+
+    def test_missing_risk_is_unknown_no_decision_or_waiver(self):
+        p = consultation()
+        del p['consultation']['rework_ms']['a']['left']
+        self.assertEqual(self.price(p)['recommendation'], 'unknown')
+        p['consultation']['questions'][0]['mandatory'] = True
+        self.assertEqual(self.price(p)['recommendation'], 'required')
+        p['consultation']['weights']['left'] = 0
+        with self.assertRaises(Fault):
+            self.price(p)
+
+    def test_expected_loss_matches_explicit_reply_policies(self):
+        from itertools import product
+        p = consultation()
+        c = p['consultation']
+        for weight, precision in product((1, 2, 9), (0, 100, 500, 700, 999, 1000)):
+            c['weights']['left'] = weight
+            q = c['questions'][0]
+            q['responses']['left'] = {'L': precision, 'R': 1000 - precision}
+            loss = min(sum(c['weights'][s] * q['responses'][s][a] * c['rework_ms'][choice][s]
+                           for s in ('left', 'right') for a, choice in zip(('L', 'R'), decisions))
+                       for decisions in product(('a', 'b'), repeat=2)) / (1000 * (weight + 1))
+            self.assertAlmostEqual(self.price(p)['after_ms'], loss, places=5)

@@ -67,3 +67,20 @@ Here the source is one ASCII byte `1`. List every declared premise with its SHA-
 `work_progress.frontier` gives maximal common prefixes with a feasible continuation for each distinguishable observation. The example supports making the blank and waiting before drilling. `commitments` lists early choices that each admit a consistent response for every signal. If both sides produce the same signal, a response must work for both. The Worker offers no automatic candidate steps for unknown, ambiguous or stale advice. No command is executed from a planning file.
 
 Statuses are `common` for a design with a uniform response, `conditional` for an early design needing a later observation, `prefix_only` for shared preparation, `wait` for no shared steps, `observation_insufficient` when the signals cannot disambiguate, and `infeasible` if any scenario lacks even an individual solution. `incomplete`, `invalid_plan`, `stale_inputs`, `stale_requirements`, `source_unavailable` and `scope_too_large` require review. Limited to 64 KiB of UTF-8, 64 sources, 16 scenarios, 32 distinct signals, 12 candidate designs and 20,000 bytes of projected advice. The result labels its source and explicitly carries no verification or adoption.
+
+## Estimate optional consultation
+
+The optional `consultation` member uses declared scenario weights and the wall-time cost of redoing **reversible preparation** for each design in each scenario. For example, insert this object under the key `consultation` in the plan above.
+
+```json
+{
+  "weights":{"left":1,"right":1},
+  "rework_ms":{"left-bracket":{"left":0,"right":10000},"right-bracket":{"left":10000,"right":0}},
+  "questions":[{"id":"side","to":"mechanical","mandatory":false,"wait_ms":3500,"overlap_ms":2000,
+    "responses":{"left":{"L":800,"R":200},"right":{"L":200,"R":800}}}]
+}
+```
+
+Each row of possible replies is a conditional distribution in thousandths. Gantry compares the least expected rework before asking with the sum of the best attainable losses for each possible reply, weighted by the joint distribution. Subtract only the non-overlapping wait. The example saves an estimated 1,500 ms. The integer numerator and denominator preserve the exact net result. Costs and probabilities are customer estimates. There is no hidden default accuracy or inferred speedup.
+
+Compare one proposed question at a time. Treat `ask`, `defer` and `tie` as guidance for the Bot. Recalculate after an answer. A missing estimate yields `unknown`; mandatory questions retain `required` even when expensive. Required reviews, safety checks and live authority always apply. A probability is never evidence of a physical pass.
