@@ -112,3 +112,11 @@ For a new adjustable dimension use `sizing` independently of the design library.
 ```
 
 Use integers in the same unit. Intersect the closed acceptable intervals by observation, shrink both ends by the margin and snap inwards on the grid. The example needs two positions, 1 and 5. The algorithm takes the right endpoint of the earliest-ending remaining interval, then discards intervals containing that point. The disjoint witness intervals are a lower bound equal to the number of settings returned. An empty interval blocks coverage. Unknown inputs return `incomplete`. This independent one-dimensional estimate cannot establish feasibility across coupled dimensions or override the top-level status.
+
+## Keep current handoffs separate from learning
+
+For an automatic, single independent measurement dispatch, the Worker declares `dispatch_only` on its finish call. Core validates the exact waiting receipt including the typed request. It retains the task, authored rationale, actions, handoff, working state and role-local receipt. The delivery acknowledgement alone is not promoted to an organization lesson and does not start a speculative reflection. Other reports, explicit observations and corrections retain their ordinary learning lifecycle. No text matching classifies developer reports.
+
+With `work_assist` a manager sees the latest matching verifier's actual report when its serialized size fits 8,000 bytes and the prompt budget allows. If truncated, use the explicit references in the existing context. An authored report does not supersede the evidence assessment or the submission-time checks.
+
+A verifier with `auto_check` may additionally set `work_assist.reflection_delay_seconds` to an integer from 1 through 300. This option only affects automatic processing of the queued reflection for a completed requested check. The report, evidence, faults and explicit corrections go to the parent immediately. The verifier defers generating a new hypothesis until the parent leaves its active review cycle or the delay expires, whichever happens first. The reflection remains listed and may be processed explicitly. The next worker poll processes eligible records even after restart. No configured delay means immediate processing. Distinguish delivery latency from the cost of finishing all reflections when measuring this option.

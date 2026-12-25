@@ -227,3 +227,95 @@ class Progress(unittest.TestCase):
         self.assertEqual(turns[-1]['last_result']['error'], 'stale_basis')
         self.assertEqual(turns[-1]['files']['mechanical.txt'], '2')
         self.assertFalse(parent['children'])
+
+    def test_automatic_dispatch_is_recorded_without_creating_a_lesson(self):
+        c = self.c
+        c.configs['mechanical'].update(personal_continuity=True, experience_learning=True, learning_mode='selective')
+        self.configure('mechanical', {})
+        self.configure('designer', self.policy)
+        task = self.start()
+        turns = []
+        def choose(ctx, *_):
+            turns.append(ctx.get('operation', 'act'))
+            return c.action('prepare_candidate', self.proposal())
+        parent = self.tick('mechanical', choose)
+        self.assertEqual(parent['status'], 'waiting')
+        self.assertEqual(turns, ['act'])
+        self.assertTrue(parent['reports'][-1]['dispatch_only'])
+        pending = c.owner.call('list_bot_reflections', {'bot_id': 'mechanical'})
+        self.assertEqual(pending['items'], [])
+        report = c.owner.call('get_bot_task', {'task_id': task['id']})
+        self.assertEqual(report['task']['reports'][-1]['report']['status'], 'waiting')
+        self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_check_returns_as_current_evidence_before_any_new_hypothesis(self):
+        c = self.c
+        self.configure('mechanical', {})
+        c.configs['designer'].update(personal_continuity=True, experience_learning=True, learning_mode='selective')
+        self.configure('designer', {**self.policy, 'reflection_delay_seconds': 120})
+        self.start()
+        parent = self.tick('mechanical', lambda *_: c.action('prepare_candidate', self.proposal()))
+        self.assertEqual(parent['status'], 'waiting')
+        turns = []
+        def review(ctx, *_):
+            turns.append(ctx.get('operation', 'act'))
+            return c.action('finish', c.answer())
+        child = self.tick('designer', review)
+        self.assertEqual(turns, ['act'])
+        self.assertEqual(child['status'], 'completed')
+        def pending():
+            return c.owner.call('list_bot_reflections', {'bot_id': 'designer'})['items'][0]
+        self.assertIn('review_wait_ms', pending())
+        def decide(ctx, *_):
+            info = ctx['children'][0]['reports_detail_reference']
+            self.assertTrue(info['current_report_complete'])
+            self.assertFalse(info['omitted_details'])
+            self.assertEqual(ctx['children'][0]['reports'][0]['report'], child['reports'][-1]['report'])
+            return c.action('finish', c.answer(verification_task_id=child['id']))
+        self.assertEqual(self.tick('mechanical', decide)['status'], 'completed')
+        self.assertNotIn('review_wait_ms', pending())
+        self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_reflection_delay_is_optional_bounded_and_never_loses_the_queue(self):
+        from unittest.mock import patch
+        from gantry.bot_learning_runtime import drain_reflections
+        class Queue:
+            def call(self, *_):
+                return {'next_cursor': None, 'items': [{'task_id': k, **v} for k, v in (
+                    ('young', {'review_wait_ms': 1}), ('old', {'review_wait_ms': 2000}), ('ordinary', {}))]}
+        with patch('gantry.bot_reflection_recovery.attempt_reflection', side_effect=lambda c, row, *_: row['task_id']):
+            self.assertEqual(drain_reflections(Queue(), 'bot', None, None, delay_seconds=2), ['old', 'ordinary'])
+            self.assertEqual(drain_reflections(Queue(), 'bot', None, None), ['young', 'old', 'ordinary'])
+        for v in (True, 0, -1, 301, 1.5):
+            with self.assertRaises(Fault):
+                validate_runtime({**self.c.configs['designer'], 'agent_loop': True,
+                                  'work_assist': {**self.policy, 'reflection_delay_seconds': v}})
+
+    def test_current_handback_never_completes_other_or_oversize_reports(self):
+        from gantry.crew_progress import _include_return
+        review = {'candidate_state_id': 'v2', 'returns': [{'input_state': 'v1', 'verification_task_id': 'v'}]}
+        latest = {'report': {'summary': 'result'}}
+        child = {'id': 'v', 'reports': [latest]}
+        shown = {'id': 'v', 'reports': [{'report': {}}], 'reports_detail_reference': {'omitted_details': True}}
+        view = {'children': [shown]}
+        raw = {'submission_review': review, 'children': [child]}
+        _include_return(view, raw)
+        self.assertEqual(shown['reports'][0]['report'], {})
+        review['returns'][0]['input_state'] = 'v2'
+        child['reports'].append({'report': {'summary': 'x' * 8001}})
+        _include_return(view, raw)
+        self.assertEqual(shown['reports'][0]['report'], {})
+        child['reports'].append(latest)
+        _include_return(view, raw)
+        self.assertEqual(shown['reports'][0]['report'], latest['report'])
+        self.assertTrue(shown['reports_detail_reference']['omitted_details'])
+
+    def test_dispatch_flag_cannot_hide_a_finding_or_regular_report(self):
+        from gantry.crew_progress import check_dispatch, dispatch_report
+        job = {'request_measurement': True, 'completion': ['Check this position']}
+        report = dispatch_report(job)
+        check_dispatch(report)
+        for extra in ({'status': 'completed'}, {'summary': 'Observation'}, {'assignments': []},
+                      {'assignments': [job, job]}, {'unverified': ['Pending', 'New issue']}, {'followups': []}):
+            with self.assertRaises(Fault):
+                check_dispatch({**report, **extra})

@@ -136,6 +136,8 @@ class BotLearningMixin:
             report_record=copy.deepcopy(report), context_basis=context_basis(s, task, report['state_id']), requirement_refs=copy.deepcopy(task.get('requirement_refs', [])),
             environment_hash=s['bot_runtimes'][task['bot_id']]['environment_hash'],
             created_seq=s['seq']+1, evidence_status='executor_report_not_independent_verification')
+        if task.get('measurement_request') and task['status'] == 'completed':
+            reflection['check_returned_ms'] = self.clock()
         self._dev_save(s, fx, 'bot_reflections', reflection)
 
     def _learning_reflection_access(self, s, actor, ident, writing=False):
@@ -157,9 +159,17 @@ class BotLearningMixin:
         items = []
         from .model import Fault
         for row in rows[:limit]:
-            try: record, _, _ = self._learning_reflection_access(s, actor, row[0])
+            try: record, task, _ = self._learning_reflection_access(s, actor, row[0])
             except Fault: continue
-            if record['status'] == 'pending': items.append(copy.deepcopy(record))
+            if record['status'] != 'pending':
+                continue
+            item = copy.deepcopy(record)
+            if 'check_returned_ms' in item:
+                parent = s['bot_tasks'].get(task['parent_task_id'])
+                elapsed = self.clock() - item['check_returned_ms']
+                if parent and parent['status'] in ('pending', 'running', 'waiting') and elapsed >= 0:
+                    item['review_wait_ms'] = elapsed
+            items.append(item)
         return {'items': items, 'next_cursor': rows[limit-1][0] if len(rows)>limit else None}
 
     def cmd_get_bot_reflection(self, s, actor, a, fx, n, con):

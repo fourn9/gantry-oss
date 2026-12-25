@@ -158,7 +158,9 @@ class BotWorker:
             results.extend(item for item in wakes if item['status'] == 'blocked')
         if self.config.get('experience_learning'):
             from .bot_learning_runtime import drain_reflections
-            results.extend(drain_reflections(self.client, self.bot_id, self.infer, self.root/'learning'))
+            delay = self.config.get('work_assist', {}).get('reflection_delay_seconds', 0)
+            results.extend(drain_reflections(self.client, self.bot_id, self.infer, self.root/'learning',
+                                             delay_seconds=delay))
         while True:
             page = self.client.call('bot_inbox', {'bot_id': self.bot_id, **({'after': after} if after else {})})
             for job in page['jobs']:
@@ -189,7 +191,8 @@ class BotWorker:
                               'reason': exc.code if isinstance(exc, Fault) else type(exc).__name__}
                 results.append(result)
                 if self.config.get('experience_learning'):
-                    results.extend(drain_reflections(self.client, self.bot_id, self.infer, self.root/'learning'))
+                    results.extend(drain_reflections(self.client, self.bot_id, self.infer, self.root/'learning',
+                                                     delay_seconds=delay))
             after = page['next_cursor']
             if not after: break
         if self.recovery_policy and self.config.get('experience_learning') and not self.restart.is_set():
@@ -198,7 +201,7 @@ class BotWorker:
             # failures. A host stopping after this tick must not miss the report.
             if recovered and not self.lost.is_set():
                 results.extend(drain_reflections(self.client, self.bot_id, self.infer,
-                                                 self.root/'learning', task_ids=recovered))
+                                                 self.root/'learning', task_ids=recovered, delay_seconds=delay))
             from .bot_auto_recovery import retry_reflection
             retry_reflection(self, results)
         persist(self.root/'last-tick.json', {'bot_id': self.bot_id, 'results': results})

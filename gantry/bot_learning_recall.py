@@ -52,6 +52,10 @@ def recall(core, s, actor, task, con, after='', limit=20, reassess_ids=()):
     basis = context_basis(s, task)
     ranked = []
     for memory in memories.values():
+        # Acknowledging a delivery adds no new observation. The question and
+        # dispatch are still on the task, not evidence for a design decision.
+        if memory.get('source') == 'measurement_dispatch' and memory['id'] not in reassess_ids:
+            continue
         lesson = memory.get('lesson', {})
         overlap = query & tokens([memory['observation'], memory['applicability'], lesson])
         matching_paths = {p for p in memory.get('paths', []) if p in paths or in_scope(p, task['write_scope'])}

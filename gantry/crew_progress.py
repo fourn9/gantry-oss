@@ -10,8 +10,12 @@ from .project_files import read_file
 def validate_policy(config):
     policy = config['work_assist']
     require(config.get('agent_loop') is True and config.get('workflow') == 'bot_development'
-            and isinstance(policy, dict) and set(policy) <= {'auto_check', 'planning_path'}, 'invalid_input',
+            and isinstance(policy, dict) and set(policy) <= {'auto_check', 'planning_path', 'reflection_delay_seconds'}, 'invalid_input',
             'Work assistance requires an explicit development action loop policy')
+    if 'reflection_delay_seconds' in policy:
+        delay = policy['reflection_delay_seconds']
+        require('auto_check' in policy and type(delay) is int and 1 <= delay <= 300,
+                'invalid_input', 'Defer a requested measurement reflection by at most 300 seconds')
     if 'planning_path' in policy:
         from .store import Store
         path = policy['planning_path']
@@ -131,6 +135,7 @@ def _inline_hashes(full, shown, inputs):
 
 def offer(context, full, workspace):
     """Only show the shortcut for small, complete files on an independent assignment."""
+    _include_return(context, full)
     if not _manager(full):
         return
     try:
@@ -143,6 +148,30 @@ def offer(context, full, workspace):
         context['action_schemas']['prepare_candidate'] = PREPARE
         context['action_guide']['prepare_candidate'] = GUIDE
         context['instruction'] += ' For a chosen design prefer prepare_candidate when eligible. ' + GUIDE
+
+
+def _include_return(context, full):
+    """Supply the exact latest reviewer report, including failures. Never change its evidence status."""
+    review = full.get('submission_review') or {}
+    current = review.get('candidate_state_id')
+    rows = review.get('returns', [])
+    if not current or not rows or rows[0].get('input_state') != current:
+        return
+    for original, shown in zip(full['children'], context['children']):
+        if original['id'] != rows[0]['verification_task_id'] or original['id'] != shown['id']:
+            continue
+        ref = shown.get('reports_detail_reference')
+        if not ref or not original.get('reports'):
+            return
+        report = original['reports'][-1]['report']
+        if len(canonical(report).encode()) > 8000 or len(canonical(context).encode()) > 458000:
+            return
+        shown['reports'][-1]['report'] = report
+        ref.update(current_report_complete=True, omitted_details=len(original['reports']) > 1,
+                   instruction='Latest authored report included. Retrieve earlier reports or underlying records '
+                   'for omitted history. Use submission_review for current evidence status.')
+        ref.pop('preview_fields', None)
+        return
 
 
 def prepare(full, shown, workspace, args):
@@ -194,10 +223,21 @@ def resume(plan, full):
     if plan['edits']:
         return _receipt('edit', plan['edits'][0]['edit'], 'chosen_edit', plan['intent'])
     assignment = {**plan['assignment'], 'state_id': plan['state_id']}
-    report = {'status': 'waiting', 'assignments': [assignment], 'edits': [], 'integrate_changes': [],
-              'unverified': ['Independent verification pending'], 'summary': 'Candidate saved for verification',
-              'rationale': assignment['completion'][0]}
+    report = {**dispatch_report(assignment), 'edits': []}
     return _receipt('finish', report, 'chosen_verifier', plan['intent'])
+
+
+def dispatch_report(assignment):
+    return {'status': 'waiting', 'assignments': [assignment], 'integrate_changes': [],
+            'unverified': ['Independent verification pending'], 'summary': 'Candidate saved for verification',
+            'rationale': assignment['completion'][0]}
+
+
+def check_dispatch(report):
+    jobs = report.get('assignments') or []
+    require(len(jobs) == 1 and jobs[0].get('request_measurement') is True
+            and len(jobs[0]['completion']) == 1 and report == dispatch_report(jobs[0]),
+            'invalid_input', 'Only an exact single measurement dispatch can be a handoff receipt')
 
 
 def advance(saved, number):

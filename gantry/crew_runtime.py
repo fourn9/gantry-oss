@@ -639,6 +639,8 @@ def run_actions(client, initial, ref, infer, config, root):
             if 'final_args' not in saved:
                 saved.update(final_args={**ref, 'report': {k: v for k, v in report.items() if k != 'edits'}},
                              phase='finalizing')
+                if saved.get('automatic') and saved.get('candidate'):
+                    saved['final_args']['dispatch_only'] = True
                 persist(marker, saved)
             try:
                 with span(step, 'record'):
