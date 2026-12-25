@@ -1,0 +1,144 @@
+"""Exercise owner policies through the normal runtime, task leases and ledger."""
+import hashlib
+import json
+import unittest
+
+from gantry.bot_worker import environment_manifest
+from gantry.crew_capabilities import validate_runtime
+from gantry.model import Fault
+import test_crew_tool_evidence as cases
+
+PLAN = 'physical-plan.json'
+CHECKS = {'plan_path': PLAN, 'check_ids': ['load'], 'independent': True}
+
+
+class Progress(unittest.TestCase):
+    def setUp(self):
+        self.c = c = cases.CrewToolEvidenceTests()
+        c.setUp()
+        self.addCleanup(c.tearDown)
+        c.configure_tool()
+        command = c.configs['designer']['local_tools']['stress']['argv']
+        command[2] = command[2].replace('counter.write_text(str(runs))', 'pass')
+        self.plan_hash = hashlib.sha256(json.dumps(c.plan).encode()).hexdigest()
+        self.policy = {'auto_check': {'tool': 'stress', 'plan_sha256': self.plan_hash}}
+        c.owner.call('bind_development_bot', {'session_id': c.sid, 'bot_id': 'mechanical',
+            'principal_id': 'mechanical', 'version': 1, 'write_scope': c.tool_scope,
+            'can_assign': True, 'can_integrate': False, 'enabled': True})
+
+    def configure(self, role, policy):
+        c = self.c
+        cfg = c.configs[role]
+        cfg.update(agent_loop=True)
+        if policy is not None:
+            cfg['work_assist'] = policy
+        runtime = c.owner.call('get_persistent_bot', {'bot_id': role})['runtime']
+        c.owner.call('configure_bot_runtime', {'bot_id': role, 'version': runtime['version'],
+            'principal_id': role, 'enabled': True, 'environment': environment_manifest(cfg)})
+
+    def start(self):
+        return self.c.task('mechanical', write_scope=self.c.tool_scope, submission_checks=CHECKS)
+
+    def tick(self, role, infer):
+        with self.c.worker(role, infer) as worker:
+            result = worker.tick()[0]
+        self.assertIn('task', result, result)
+        return result['task']
+
+    def delegate(self, request=True):
+        c = self.c
+        self.configure('mechanical', None)
+        task = self.start()
+        args = c.assignment('designer', kind='verify', write_scope=['stress.json'],
+                            dependencies=[PLAN, 'mechanical.txt'])
+        if request:
+            args['request_measurement'] = True
+        def send(context, *_):
+            if context['round']:
+                return c.action('finish', c.answer(status='blocked'))
+            return c.action('finish', c.answer(status='waiting', assignments=[args]))
+        parent = self.tick('mechanical', send)
+        self.assertEqual(parent['id'], task['id'])
+        self.assertEqual(parent['status'], 'waiting', parent.get('reports'))
+        return parent['children'][0]
+
+    def test_owner_pin_and_manager_request_run_one_tool_then_require_judgment(self):
+        c = self.c
+        self.configure('designer', self.policy)
+        child_id = self.delegate()
+        seen = []
+        def inspect(ctx, *_):
+            seen.append(ctx['last_result'])
+            return c.action('finish', c.answer())
+        child = self.tick('designer', inspect)
+        self.assertEqual(child['id'], child_id)
+        self.assertEqual(len(seen), 1)
+        publication = seen[0]['evidence_publication']
+        self.assertEqual(publication['state_id'], child['output_state'])
+        self.assertEqual(publication['checks'][0]['status'], 'pass')
+        view = c.owner.call('get_bot_task', {'task_id': child_id})
+        tool, = [a for a in view['actions'] if a['kind'] == 'tool']
+        self.assertEqual(tool['details']['provider']['kind'], 'guarded_progress')
+        self.assertEqual(tool['details']['provider']['reason'], 'delegated_measurement')
+        self.assertNotIn('verified_submission', child)
+        self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_manual_unless_opted_in_on_both_sides_and_exact_pin_matches(self):
+        for policy, requested in ((None, True), (self.policy, False),
+                                  ({'auto_check': {'tool': 'stress', 'plan_sha256': 'f'*64}}, True)):
+            with self.subTest(policy=policy, requested=requested):
+                self.configure('designer', policy)
+                child = self.delegate(requested)
+                calls = []
+                def manual(ctx, *_):
+                    calls.append(ctx['last_result'])
+                    return self.c.action('finish', self.c.answer(status='blocked'))
+                self.assertEqual(self.tick('designer', manual)['id'], child)
+                self.assertEqual(calls, [None])
+                self.tick('mechanical', lambda *_: self.c.action('finish', self.c.answer(status='blocked')))
+
+    def test_owner_policy_is_private_bound_and_validated(self):
+        cfg = self.c.configs['designer']
+        self.assertNotEqual(environment_manifest(cfg), environment_manifest({**cfg, 'work_assist': self.policy}))
+        for policy in (False, {'auto_check': {}}, {'unknown': True},
+                       {'auto_check': {'tool': 'stress', 'plan_sha256': 'Z'*64}},
+                       {'auto_check': {'tool': 'missing', 'plan_sha256': self.plan_hash}}):
+            with self.assertRaises(Fault):
+                validate_runtime({**cfg, 'work_assist': policy})
+
+    def test_request_measurement_is_not_an_arbitrary_job_trigger(self):
+        with self.assertRaises(Fault):
+            self.c.task('designer', kind='verify', request_measurement=True)
+
+    def test_invalidated_delegation_requires_a_fresh_judgment_before_measurement(self):
+        c = self.c
+        self.configure('designer', self.policy)
+        child = self.delegate()
+        c.clients['control'].call('send_bot_message', {'task_id': child, 'from_bot_id': 'control', 'kind': 'objection',
+            'body': 'Pause to review a boundary.', 'blocking': True, 'evidence': [child]})
+        seen = []
+        def inspect(ctx, *_):
+            seen.append(ctx['last_result'])
+            return c.action('finish', c.answer(status='blocked'))
+        self.tick('designer', inspect)
+        self.assertEqual(seen, [None])
+        view = c.owner.call('get_bot_task', {'task_id': child})
+        self.assertFalse(any(a['kind'] == 'tool' for a in view['actions']))
+
+    def test_a_failed_automatic_tool_turns_control_back_to_the_verifier(self):
+        c = self.c
+        c.configure_tool(report_mode='failed')
+        command = c.configs['designer']['local_tools']['stress']['argv']
+        command[2] = command[2].replace('counter.write_text(str(runs))', 'pass')
+        self.configure('designer', self.policy)
+        child = self.delegate()
+        seen = []
+        def inspect(ctx, *_):
+            seen.append(ctx['last_result'])
+            return c.action('finish', c.answer(status='failed'))
+        self.tick('designer', inspect)
+        self.assertEqual(len(seen), 1)
+        self.assertNotEqual(seen[0]['exit_code'], 0)
+        view = c.owner.call('get_bot_task', {'task_id': child})
+        self.assertEqual([a['kind'] for a in view['actions']].count('tool'), 1)
+        self.assertNotIn('verified_submission', view['task'])

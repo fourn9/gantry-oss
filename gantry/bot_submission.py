@@ -36,6 +36,37 @@ def freeze(core, s, state, task):
         task['submission_plan'] = plan
 
 
+def measurement_request(core, s, task):
+    """A manager may explicitly order one independent, report-only measurement."""
+    parent = s.get('bot_tasks', {}).get(task.get('parent_task_id'))
+    require(parent and task['kind'] == 'verify' and not task.get('submission_checks')
+            and parent.get('submission_checks', {}).get('independent')
+            and not task.get('after_tasks') and task['requirement_refs'] == parent['requirement_refs']
+            and task['state_id'] == parent.get('output_state', parent['state_id']),
+            'invalid_input', 'Use a direct verifier on the exact independently checked candidate')
+    checks = parent['submission_checks']
+    state = s['dev_states'][task['state_id']]
+    pin, items = core._issue_plan(s, state, checks['plan_path'], checks['check_ids'], [], task['requirement_refs'])
+    reports = {item['report'] for item in items}
+    inputs = {pin['path']} | {p for item in items for p in item['inputs']}
+    require(pin == parent['submission_plan'] and not reports.intersection(inputs)
+            and set(task['write_scope']) == reports and inputs <= set(task['dependencies']),
+            'invalid_input', 'Bind the plan and inputs, delegating only the declared reports')
+    return dict(plan=pin, check_ids=checks['check_ids'], state_id=state['id'],
+                parent_discussion=parent['discussion_version'])
+
+
+def recheck_measurement(core, s, task, con):
+    request = task.get('measurement_request')
+    parent = s.get('bot_tasks', {}).get(task.get('parent_task_id'))
+    require(request and parent and parent['status'] == 'waiting' and task['id'] in parent['children']
+            and task['attempt'] == 1 and task['discussion_version'] == 0 and not task.get('output_state')
+            and not any(m['blocking'] and m['status'] != 'resolved' for m in core._bd_messages(s, parent, con))
+            and request == measurement_request(core, s, task),
+            'stale_basis', 'Reassess the delegated measurement')
+    check_reviewer(s, parent, task['bot_id'], task['principal_id'], 'stale_basis')
+
+
 def check_baseline(core, s, task):
     if task.get('submission_plan'):
         pin = task['submission_plan']

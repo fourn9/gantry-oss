@@ -24,6 +24,7 @@ ASSIGNMENT = {'type': 'object', 'properties': TASK, 'required': list(TASK), 'add
 # Optional branch label; the task/state IDs remain authoritative identities.
 TASK['candidate_id'] = S
 TASK['submission_checks'] = bot_submission.SUBMISSION_CHECKS
+TASK['request_measurement'] = FLAG
 TASK['input_policy'] = {'enum':['order_only','use_output']}
 TASK['requirement_refs'] = REFS
 TASK['issue_ids'] = {**A, 'maxItems': 40}
@@ -65,7 +66,7 @@ register('get_bot_project list_bot_tasks', {'session_id': S, **PAGE}, ['session_
 register('get_bot_task', {'task_id': S}, ['task_id'])
 register('get_bot_requirements', {'task_id': S, **PAGE}, ['task_id'])
 register('claim_bot_task', {'task_id': S, 'version': I, 'runtime_fence': S}, ['task_id', 'version', 'runtime_fence'])
-register('check_bot_task', {'task_id': S, 'fence': S, 'before_action': FLAG}, ['task_id', 'fence'])
+register('check_bot_task', {'task_id': S, 'fence': S, 'before_action': FLAG, 'before_measurement': FLAG}, ['task_id', 'fence'])
 register('checkpoint_bot_task', {'task_id': S, 'fence': S, 'snapshot': S, 'summary': S,
     'rationale': S, 'unfinished': A, 'capture': CAPTURE, 'context': CONTEXT},
     ['task_id', 'fence', 'snapshot', 'summary', 'rationale', 'unfinished', 'capture'])
@@ -233,6 +234,8 @@ class BotDevelopmentMixin:
         task['requirement_refs'] = selected_refs(s, state['context'], a.get('requirement_refs'))
         bot_submission.check_assignment(s, b, task)
         bot_submission.freeze(self, s, state, task)
+        if task.get('request_measurement'):
+            task['measurement_request'] = bot_submission.measurement_request(self, s, task)
         self._issue_assignment(s, actor, task, fx)
         self._dev_save(s, fx, 'bot_tasks', task)
         n.append({'type': 'bot_assignment', 'target': d['id'], 'session_id': d['id'], 'task_id': task['id'], 'zones': [d['zone']]})
@@ -380,8 +383,10 @@ class BotDevelopmentMixin:
 
     def cmd_check_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
-        if a.get('before_action'):
+        if a.get('before_action') or a.get('before_measurement'):
             self._learning_guard(s, actor, task, con)
+        if a.get('before_measurement'):
+            bot_submission.recheck_measurement(self, s, task, con)
         return {'allowed': True, 'task_id': task['id'], 'attempt': task['attempt']}
 
     def cmd_checkpoint_bot_task(self, s, actor, a, fx, n, con):

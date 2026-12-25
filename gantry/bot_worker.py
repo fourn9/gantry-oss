@@ -28,6 +28,7 @@ def environment_manifest(config):
     if config.get('personal_continuity'): fields += ('personal_continuity',)
     if config.get('agent_loop'): fields += ('agent_loop', 'local_tools', 'tool_runtime', 'sandbox')
     if 'tool_evidence' in config: fields += ('tool_evidence',)
+    if 'work_assist' in config: fields += ('work_assist',)
     if 'recovery_policy' in config: fields += ('recovery_policy',)
     return {'name': config['name'], 'backend': config['backend'], 'tools': config.get('tools', []),
             'definition': digest({k: config.get(k) for k in fields})}

@@ -16,7 +16,8 @@ from .project_connect import private_dir, save, load, locked
 
 BACKENDS = {'codex-subscription': 'codex_subscription', 'customer-command': 'external_agent'}
 RUNTIME_FIELDS = {'name', 'tools', 'command', 'executable_hash', 'cad_python', 'verification',
-                  'environment_definition', 'local_tools', 'tool_runtime', 'sandbox', 'tool_evidence', 'recovery_policy'}
+                  'environment_definition', 'local_tools', 'tool_runtime', 'sandbox', 'tool_evidence', 'recovery_policy',
+                  'work_assist'}
 WORKFLOW = {'workflow': 'bot_development', 'agent_loop': True, 'experience_learning': True,
             'learning_mode': 'selective', 'personal_continuity': True}
 

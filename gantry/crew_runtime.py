@@ -21,7 +21,7 @@ from .development import in_scope
 from .model import Fault, canonical, digest, require
 from .project_files import read_file, write_file
 from .runner import persist
-from . import project_sandbox, crew_transfer
+from . import project_sandbox, crew_transfer, crew_progress
 
 SCHEMA = {'type': 'object', 'properties': {
     'action': {'enum': ['observe', 'plan_verification', 'extract_evidence', 'apply_observation', 'issue_open', 'issue_review', 'issue', 'issues', 'requirements', 'propose_requirements', 'integrate', 'read', 'inspect_json', 'edit', 'replace', 'context', 'records', 'inspect', 'tool', 'publish_physical', 'ask', 'resolve', 'decision', 'remember', 'working_state', 'experience_use', 'team', 'stop', 'finish']},
@@ -487,15 +487,20 @@ def run_actions(client, initial, ref, infer, config, root):
                     plan_task(client, ref, context, infer, step/'learning',
                               mode=config.get('learning_mode', 'always'), replan=full['replan_required'])
                     full = client.call('refresh_bot_task', ref)
-            with span(step, 'context'):
-                context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
-            persist(input_path, context)
-            with span(step, 'model'):
-                schema = SCHEMA
-                if 'unit_action' in context['action_schemas']:
-                    schema = {**SCHEMA, 'properties':{**SCHEMA['properties'],
-                              'action':{'enum':[*SCHEMA['properties']['action']['enum'], *FACTORY_ACTIONS]}}}
-                receipt = infer(context, schema, step/'model'); validate(receipt['output'], schema)
+            # Never replace a pending inference on recovery. Deterministic work
+            # uses the same journal, scope checks and receipts as a model action.
+            receipt = None if input_path.exists() else crew_progress.measurement(full, config, workspace, number)
+            context = full
+            if receipt is None:
+                with span(step, 'context'):
+                    context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
+                persist(input_path, context)
+                with span(step, 'model'):
+                    schema = SCHEMA
+                    if 'unit_action' in context['action_schemas']:
+                        schema = {**SCHEMA, 'properties':{**SCHEMA['properties'],
+                                  'action':{'enum':[*SCHEMA['properties']['action']['enum'], *FACTORY_ACTIONS]}}}
+                    receipt = infer(context, schema, step/'model'); validate(receipt['output'], schema)
             saved = {'phase': 'prepared', 'receipt': receipt, 'before': safe_fingerprint(workspace),
                      'input_state': full['development']['state']['id'],
                      'discussion_version': context['task']['discussion_version']}
@@ -520,7 +525,14 @@ def run_actions(client, initial, ref, infer, config, root):
             persist(marker, saved)
             state.update(next=number+1, last_result=saved['result']); persist(state_path, state); continue
         if saved['phase'] == 'prepared':
-            try: client.call('check_bot_task', {**ref, 'before_action': True})
+            try:
+                guard = {}
+                if saved['receipt'].get('provider', {}).get('kind') == 'guarded_progress':
+                    crew_progress.guard_workspace(full, workspace)
+                    require(saved['input_state'] == full['development']['state']['id'], 'stale_basis', 'Candidate changed')
+                    if action == 'tool':
+                        guard['before_measurement'] = True
+                client.call('check_bot_task', {**ref, 'before_action': True, **guard})
             except Fault as exc:
                 if exc.code != 'stale_basis': raise
                 saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
