@@ -52,6 +52,9 @@ class EngineeringClient(_Surface):
     """Direct agent use. Propose checks here. Execute approved recipes with a separate Runner."""
     surface = 'engineering'
 
+    def knowledge(self, state_id, query, **options):
+        return self.call('search_engineering_knowledge',dict(state_id=state_id,query=query,**options))
+
     def investigate(self, project_id, unit, check_id, **options):
         return self.call('get_unit_investigation',dict(project_id=project_id,unit=unit,check_id=check_id,**options))
 

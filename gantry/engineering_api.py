@@ -45,6 +45,10 @@ def bounded_context(fields):
 
 
 class EngineeringMixin:
+    def cmd_search_engineering_knowledge(self, s, actor, a, fx, n, con):
+        from .engineering_knowledge import search
+        return search(self,s,actor,a,con)
+
     def cmd_get_engineering_context(self, s, actor, a, fx, n, con):
         require('purpose' in a or not ('since' in a or 'with_cursor' in a),
                 'invalid_input','Delta reads require an explicit purpose')
