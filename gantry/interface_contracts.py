@@ -8,8 +8,9 @@ register('search_engineering_knowledge', {'state_id':ID,'task_id':ID,'query':ID,
          'after_path':TEXT,'after_share':ID},['state_id','query'],
          'Search original paths or small UTF-8 files. A task permits separately labelled shared advice, never verification.')
 register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpose':ENGINEERING_PURPOSE,
+         'progress_path':TEXT,
          'with_cursor':{'type':'boolean'},'since':{'type':'string','maxLength':32768}}, ['state_id'],
-         'Set purpose to plan, verify or handoff for strict per-measurement decisions, missing evidence and waits. Omit for legacy context.')
+         'Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.')
 CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
 register('request_engineering_check', {**CHECK,'engineering_basis':ENGINEERING_BASIS}, CHECK,
          'Propose a delegated check on an exact active state with a new verdict output. Does not launch a process.')

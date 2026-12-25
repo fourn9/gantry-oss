@@ -38,3 +38,32 @@ Set `work_assist: {}` on the manager Worker to enable the following action. This
 Only complete, byte-matching text previews of existing, writable frozen-plan inputs are eligible. The Worker checks all proposed edits before starting. It executes at most four chosen edits with exact hashes, each separately checkpointed. It requests the independent check and waits on the new state. The Bot names the changes, the verifier and the question. Core retains authorization and submission control. The Worker does not invent an engineering solution or accept a result.
 
 The sequence is interruptible. Each successful checkpoint survives interruption. An objection, assignment change, required reassessment, mismatched version, rejected action or unknown outcome stops automatic progress. Review the saved prefix and latest discussion before deciding again. Ordinary edit and delegation actions remain available for larger changes, binary or partially displayed inputs, manual work and subset plans. Every deterministic step links to the choice via an intent hash. A task can finish as completed only through the normal report path.
+
+## Decide how far to proceed with missing information
+
+For an authorized full read use `EngineeringClient.context(state_id, purpose="plan", progress_path="planning.json")`. For the same projection in a Worker set `work_assist.planning_path` to that path. Save the plan as an ordinary versioned input. This advisory projection is separate from the engineering submission basis. The command requires artifact read access. Deltas intentionally exclude optional plans.
+
+```json
+{
+  "version": 1,
+  "complete": true,
+  "sources": [
+    {"path":"offset.txt","sha256":"6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"}
+  ],
+  "requirement_refs": [],
+  "scenarios": [
+    {"id":"left","signals":["L"]},
+    {"id":"right","signals":["R"]}
+  ],
+  "designs": [
+    {"id":"left-bracket","steps":["make-blank","drill-left"],"responses":{"left":["fit"],"right":[]}},
+    {"id":"right-bracket","steps":["make-blank","drill-right"],"responses":{"left":[],"right":["fit"]}}
+  ]
+}
+```
+
+Here the source is one ASCII byte `1`. List every declared premise with its SHA-256, the current requirement ID and revision pairs, and the possible observation labels per scenario. Reuse step and response IDs **only** for identical operations and conditions. The caller supplies the finite feasibility table. Gantry cannot infer the completeness of real-world assumptions from it. An empty response list explicitly means infeasible. An omitted scenario or `complete: false` means unknown. Multiple signals per world are allowed.
+
+`work_progress.frontier` gives maximal common prefixes with a feasible continuation for each distinguishable observation. The example supports making the blank and waiting before drilling. `commitments` lists early choices that each admit a consistent response for every signal. If both sides produce the same signal, a response must work for both. The Worker offers no automatic candidate steps for unknown, ambiguous or stale advice. No command is executed from a planning file.
+
+Statuses are `common` for a design with a uniform response, `conditional` for an early design needing a later observation, `prefix_only` for shared preparation, `wait` for no shared steps, `observation_insufficient` when the signals cannot disambiguate, and `infeasible` if any scenario lacks even an individual solution. `incomplete`, `invalid_plan`, `stale_inputs`, `stale_requirements`, `source_unavailable` and `scope_too_large` require review. Limited to 64 KiB of UTF-8, 64 sources, 16 scenarios, 32 distinct signals, 12 candidate designs and 20,000 bytes of projected advice. The result labels its source and explicitly carries no verification or adoption.

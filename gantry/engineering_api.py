@@ -54,6 +54,8 @@ class EngineeringMixin:
         return search(self,s,actor,a,con)
 
     def cmd_get_engineering_context(self, s, actor, a, fx, n, con):
+        require('progress_path' not in a or (a.get('purpose') == 'plan' and not a.get('with_cursor')
+                and 'since' not in a), 'invalid_input', 'Use a full plan read for conditional work')
         require('purpose' in a or not ('since' in a or 'with_cursor' in a),
                 'invalid_input','Delta reads require an explicit purpose')
         detail = self._development_view(s,actor,a['state_id'],con,preview=False)
@@ -70,6 +72,9 @@ class EngineeringMixin:
             report = self.cmd_get_design_assessment(s,actor,
                 {'baseline_state_id':base or state['id'],'state_id':state['id']}, [],[],con)
             result = engineering_brief.build(self,s,actor,detail,d,report,a['purpose'])
+            if 'progress_path' in a:
+                from .engineering_progress import project
+                result['work_progress'] = project(self, s, actor, detail, con, a['progress_path'])
             if a.get('with_cursor') or 'since' in a:
                 from .engineering_delta import refresh
                 return refresh(self,s,actor,d,result,a.get('since'))

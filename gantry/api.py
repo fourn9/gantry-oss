@@ -35,8 +35,11 @@ class _Surface(Client):
     def tool_inputs(self, project_id, snapshot):
         return self.call('get_tool_inputs',dict(project_id=project_id,snapshot=snapshot))
 
-    def context(self, state_id, *, baseline_state_id=None, purpose=None, with_cursor=False, since=None):
+    def context(self, state_id, *, baseline_state_id=None, purpose=None, with_cursor=False, since=None,
+                progress_path=None):
         args = {'state_id':state_id}
+        if progress_path is not None:
+            args['progress_path'] = progress_path
         if purpose is not None:
             args['purpose'] = purpose
         if with_cursor:

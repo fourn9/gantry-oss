@@ -450,6 +450,9 @@ def action_input(full, workspace, config, last_result, number):
         'Record consequential decisions and reusable lessons. Organization workers run independently.')
     if 'work_assist' in config:
         crew_progress.offer(context, full, workspace)
+        if 'work_progress' in full:
+            context['instruction'] += (' work_progress is a bounded projection of declared scenarios. '
+                'Observe its limits. Do not use it as verification, permission or a requirement waiver.')
     _fit_optional_previews(context, list(full['development']['manifest']), limit=480000)
     if len(canonical(context).encode()) > 480000 and last_result is not None:
         context['last_result'] = {'truncated': True, 'sha256': digest(last_result),
@@ -467,11 +470,14 @@ def run_actions(client, initial, ref, infer, config, root):
     state = json.loads(state_path.read_text()) if state_path.exists() else {'next': 0, 'last_result': None}
     if not state_path.exists(): persist(state_path, state)
     workspace = Path(initial['workspace'])
+    refresh = dict(ref)
+    if 'planning_path' in config.get('work_assist', {}):
+        refresh['progress_path'] = config['work_assist']['planning_path']
     while True:
         number = state['next']; step = root/str(number); step.mkdir(exist_ok=True)
         marker = step/'action.json'; saved = json.loads(marker.read_text()) if marker.exists() else None
         with span(step, 'context'):
-            full = client.call('refresh_bot_task', ref)
+            full = client.call('refresh_bot_task', refresh)
         if saved and saved['phase'] == 'stale':
             # A restart between invalidation and cursor advancement must never
             # submit the discarded action or repeat an old learning plan.
@@ -493,7 +499,7 @@ def run_actions(client, initial, ref, infer, config, root):
                     context = action_input(full, workspace, config, state['last_result'], number)
                     plan_task(client, ref, context, infer, step/'learning',
                               mode=config.get('learning_mode', 'always'), replan=full['replan_required'])
-                    full = client.call('refresh_bot_task', ref)
+                    full = client.call('refresh_bot_task', refresh)
             # Never replace a pending inference on recovery. Deterministic work
             # uses the same journal, scope checks and receipts as a model action.
             receipt = None if input_path.exists() else crew_progress.measurement(full, config, workspace, number)
