@@ -120,3 +120,18 @@ For an automatic, single independent measurement dispatch, the Worker declares `
 With `work_assist` a manager sees the latest matching verifier's actual report when its serialized size fits 8,000 bytes and the prompt budget allows. If truncated, use the explicit references in the existing context. An authored report does not supersede the evidence assessment or the submission-time checks.
 
 A verifier with `auto_check` may additionally set `work_assist.reflection_delay_seconds` to an integer from 1 through 300. This option only affects automatic processing of the queued reflection for a completed requested check. The report, evidence, faults and explicit corrections go to the parent immediately. The verifier defers generating a new hypothesis until the parent leaves its active review cycle or the delay expires, whichever happens first. The reflection remains listed and may be processed explicitly. The next worker poll processes eligible records even after restart. No configured delay means immediate processing. Distinguish delivery latency from the cost of finishing all reflections when measuring this option.
+
+## Explain unresolved branches and the latest useful reply
+
+For each blocked signal, `conflicts` returns one inclusion-minimal incompatible set of scenarios. Removing any one member restores a feasible design and common response **for that subset**. A conflict can involve more than two scenarios. Resolve the ambiguity or change the available designs before relying on the result.
+
+If a distinguishing observation is possible, an optional `timing` estimate can reserve the remaining work. Insert the following member value under `timing` in the first planning example.
+
+```json
+{
+  "available_ms":10000,"after_ms":6500,"expected_reply_ms":4100,
+  "steps_ms":{"make-blank":2500}
+}
+```
+
+Start the observation and the common prefix together. Include remaining critical-path work and mandatory verification in `after_ms`. Using the maximal prefix in this example allows 3,500 ms for a reply. The estimated overrun is 600 ms. A missing duration for a prefix step disables the estimate. No meeting, timeout, check or deadline is created automatically.

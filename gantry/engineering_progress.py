@@ -46,11 +46,13 @@ PORTFOLIO = _object({'existing': _list(LABEL, 12, 0), 'burden': _mapping(BURDEN)
 COORD = {'type': 'integer', 'minimum': -10**9, 'maximum': 10**9}
 SIZING = _object({'unit': LABEL, 'origin': COORD, 'pitch': {**COORD, 'minimum': 1},
                   'margin': {**COORD, 'minimum': 0}, 'ranges': _mapping(_list(COORD, 2, 2))})
+TIMING = _object({'available_ms': MILLIS, 'after_ms': MILLIS, 'expected_reply_ms': MILLIS,
+                  'steps_ms': _mapping(MILLIS)})
 SCHEMA = _object({'version': {'type': 'integer', 'enum': [1]}, 'complete': {'type': 'boolean'},
                   'sources': _list(SOURCE, 64), 'requirement_refs': REFS,
                   'scenarios': _list(SCENARIO, 16), 'designs': _list(DESIGN, 12),
-                  'consultation': CONSULTATION, 'portfolio': PORTFOLIO, 'sizing': SIZING},
-                 optional=('consultation', 'portfolio', 'sizing'))
+                  'consultation': CONSULTATION, 'portfolio': PORTFOLIO, 'sizing': SIZING, 'timing': TIMING},
+                 optional=('consultation', 'portfolio', 'sizing', 'timing'))
 
 
 def _distinct(values):
@@ -69,6 +71,9 @@ def _validate(data):
         require(re.fullmatch('[a-f0-9]{64}', item['sha256']), 'invalid_input', 'Use SHA-256 content digests')
     scenarios = set(_distinct(s['id'] for s in data['scenarios']))
     designs = set(_distinct(d['id'] for d in data['designs']))
+    if 'timing' in data:
+        steps = {k for d in data['designs'] for k in d['steps']}
+        require(data['timing']['steps_ms'].keys() <= steps, 'invalid_input', 'Unknown step time')
     if 'portfolio' in data:
         p = data['portfolio']
         require(set(_distinct(p['existing'])) <= designs and p['burden'].keys() <= designs,
@@ -98,6 +103,17 @@ def _validate(data):
 
 def _common(d, scenarios):
     return sorted(set.intersection(*(set(d['responses'][s]) for s in scenarios)))
+
+
+def _conflict(designs, group):
+    # Removing a scenario only relaxes the problem. Keep one inclusion-minimal
+    # counterexample, which may take more than a pair of scenarios.
+    keep = set(group)
+    for scenario in sorted(group):
+        rest = keep - {scenario}
+        if rest and not any(_common(d, rest) for d in designs):
+            keep = rest
+    return sorted(keep)
 
 
 def _prefixes(designs, policies, signals):
@@ -135,7 +151,7 @@ def analyze(data):
 
 
 def _analyze(data, groups, complete):
-    from .engineering_future import coverage, settings
+    from .engineering_future import coverage, settings, timing
     result = {'status': 'incomplete', 'verified': False, 'formal_adoption': False,
               'scope': 'Declared possibilities only. No measurement, permission or accepted design.'}
     if 'consultation' in data:
@@ -143,8 +159,9 @@ def _analyze(data, groups, complete):
     if 'sizing' in data:
         result['sizing'] = settings(data['sizing'], groups, complete)
     if not complete:
-        if 'portfolio' in data:
-            result['portfolio'] = {'status': 'incomplete'}
+        for key in ('portfolio', 'timing'):
+            if key in data:
+                result[key] = {'status': 'incomplete'}
         return result
     designs = data['designs']
     policies = {d['id']: {k: _common(d, members) for k, members in groups.items()} for d in designs}
@@ -170,7 +187,10 @@ def _analyze(data, groups, complete):
     else:
         status = 'prefix_only' if frontier else 'wait'
     result.update(status=status, commitments=commitments, frontier=frontier,
+                  conflicts=[{'signal': k, 'scenarios': _conflict(designs, groups[k])} for k in blocked],
                   blocked_signals=blocked, infeasible_scenarios=impossible)
+    if 'timing' in data:
+        result['timing'] = timing(data['timing'], status, frontier)
     return result
 
 

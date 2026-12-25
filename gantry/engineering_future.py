@@ -77,3 +77,26 @@ def settings(axis, groups, complete):
         choices[signal] = points[-1]
     return {**result, 'status': 'covered', 'settings': points, 'by_signal': choices,
             'disjoint_signals': witness}
+
+
+def timing(spec, status, frontier):
+    """Bound time before a single branching observation. No scheduling side effects."""
+    if status in ('infeasible', 'observation_insufficient'):
+        return {'status': 'blocked'}
+    if status == 'common':
+        return {'status': 'observation_optional'}
+    durations = spec['steps_ms']
+    if any(step not in durations for prefix in frontier for step in prefix):
+        return {'status': 'incomplete'}
+    deadline = spec['available_ms'] - spec['after_ms']
+    reply = spec['expected_reply_ms']
+    rows = []
+    for prefix in frontier or [[]]:
+        work = sum(durations[k] for k in prefix)
+        rows.append({'prefix': prefix, 'duration_ms': work, 'idle_ms': max(0, reply - work),
+                     'fits': max(work, reply) <= deadline,
+                     'expected_overrun_ms': max(0, max(work, reply) - deadline)})
+    return {'status': 'estimated' if deadline >= 0 else 'insufficient_time',
+            'latest_reply_ms': max(0, deadline) if deadline >= 0 else None, 'alternatives': rows,
+            'scope': 'Start preparation and observation together. Reserve all work after the branch, '
+                     'including the required tests. Estimate only.'}

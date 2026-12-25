@@ -123,3 +123,39 @@ class FutureWorkTests(unittest.TestCase):
                 for s, value in a['by_signal'].items():
                     l, r = ranges[s]
                     self.assertTrue(l+m <= value <= r-m and value in grid)
+
+    def test_unobservable_conflict_has_an_irreducible_witness(self):
+        p = scenario()
+        p['scenarios'].append({'id': 'both', 'signals': ['L']})
+        p['scenarios'][1]['signals'] = ['L']
+        p['designs'][0]['responses']['both'] = ['t1']
+        p['designs'][1]['responses']['both'] = ['t2']
+        a = analyze(p)
+        self.assertEqual(a['conflicts'], [{'signal': 'L', 'scenarios': ['left', 'right']}])
+        self.assertEqual(a['status'], 'observation_insufficient')
+        p['designs'][1]['responses']['right'] = []
+        self.assertEqual(analyze(p)['conflicts'], [{'signal': 'L', 'scenarios': ['right']}])
+
+    def test_irreducible_conflict_need_not_be_a_pair(self):
+        p = scenario()
+        p['scenarios'] = [{'id': k, 'signals': ['unknown']} for k in ('one','two','three')]
+        p['designs'] = [{'id': 'one', 'steps': [], 'responses':
+                         {'one': ['x','y'], 'two': ['y','z'], 'three': ['x','z']}}]
+        self.assertEqual(len(analyze(p)['conflicts'][0]['scenarios']), 3)
+
+    def test_deadline_is_measured_at_real_branch_and_mandatory_checks_are_retained(self):
+        p = scenario()
+        p['timing'] = {'available_ms': 10000, 'after_ms': 6500, 'expected_reply_ms': 4100,
+                       'steps_ms': {'prepare': 2500, 'cut_a': 100, 'cut_b': 120}}
+        t = analyze(p)['timing']
+        self.assertEqual(t['latest_reply_ms'], 3500)
+        self.assertEqual(t['alternatives'][0]['expected_overrun_ms'], 600)
+        self.assertEqual(t['alternatives'][0]['idle_ms'], 1600)
+        p['timing']['expected_reply_ms'] = 2900
+        self.assertTrue(analyze(p)['timing']['alternatives'][0]['fits'])
+        p['timing']['steps_ms']['prepare'] = 3600
+        self.assertFalse(analyze(p)['timing']['alternatives'][0]['fits'])
+        p['timing']['after_ms'] = 11000
+        self.assertEqual(analyze(p)['timing']['status'], 'insufficient_time')
+        del p['timing']['steps_ms']['prepare']
+        self.assertEqual(analyze(p)['timing']['status'], 'incomplete')
