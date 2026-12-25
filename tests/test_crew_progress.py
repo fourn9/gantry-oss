@@ -142,3 +142,88 @@ class Progress(unittest.TestCase):
         view = c.owner.call('get_bot_task', {'task_id': child})
         self.assertEqual([a['kind'] for a in view['actions']].count('tool'), 1)
         self.assertNotIn('verified_submission', view['task'])
+
+    @staticmethod
+    def proposal():
+        return {'edits': [{'path': 'mechanical.txt', 'content': '2'}],
+                'verify_with': 'designer', 'question': 'Confirm stress on this candidate.'}
+
+    def test_one_explicit_plan_saves_pinned_bytes_requests_and_awaits_independent_review(self):
+        c = self.c
+        self.configure('mechanical', {})
+        self.configure('designer', self.policy)
+        task = self.start()
+        decisions = []
+        def choose(ctx, schema, _):
+            decisions.append(ctx)
+            if len(decisions) == 1:
+                return c.action('prepare_candidate', self.proposal())
+            return c.action('finish', c.answer(status='blocked'))
+        parent = self.tick('mechanical', choose)
+        self.assertEqual(len(decisions), 1)
+        self.assertEqual(parent['status'], 'waiting')
+        self.assertIn('prepare_candidate', decisions[0]['action_schemas'])
+        child_id, = parent['children']
+        child = c.owner.call('get_bot_task', {'task_id': child_id})['task']
+        self.assertEqual(child['state_id'], parent['output_state'])
+        self.assertEqual(child['write_scope'], ['stress.json'])
+        self.assertEqual(child['measurement_request']['plan']['sha256'], self.plan_hash)
+        self.assertNotIn('verified_submission', parent)
+        self.assertEqual(parent['reports'][-1]['report']['status'], 'waiting')
+        def inspect(ctx, *_):
+            self.assertEqual(ctx['files']['mechanical.txt'], '2')
+            self.assertEqual(ctx['last_result']['evidence_publication']['checks'][0]['status'], 'pass')
+            return c.action('finish', c.answer())
+        self.tick('designer', inspect)
+        def decide(ctx, *_):
+            self.assertTrue(ctx['submission_review']['returns'][0]['evidence_matches'])
+            return c.action('finish', c.answer(verification_task_id=child_id))
+        delivered = self.tick('mechanical', decide)
+        self.assertFalse(delivered['verified_submission']['formal_adoption'])
+        self.assertEqual(delivered['id'], task['id'])
+        view = c.owner.call('get_bot_task', {'task_id': task['id']})
+        self.assertEqual([a['kind'] for a in view['actions']].count('edit'), 1)
+        self.assertTrue(c.owner.call('replay')['matched'])
+
+    def test_invalid_batch_never_applies_a_valid_prefix_or_dispatches(self):
+        c = self.c
+        self.configure('mechanical', {})
+        self.start()
+        proposal = self.proposal()
+        proposal['edits'].append({'path': PLAN, 'content': '{}'})
+        replies = []
+        def choose(ctx, *_):
+            replies.append(ctx)
+            if len(replies) == 1:
+                return c.action('prepare_candidate', proposal)
+            return c.action('finish', c.answer(status='blocked'))
+        parent = self.tick('mechanical', choose)
+        self.assertFalse(parent['children'])
+        self.assertNotIn('output_state', parent)
+        self.assertEqual(replies[1]['files']['mechanical.txt'], '1')
+        self.assertIn(replies[1]['last_result']['error'], ('scope_denied', 'invalid_input'))
+
+    def test_stop_the_rest_of_a_plan_when_discussion_changes_between_checkpoints(self):
+        c = self.c
+        self.configure('mechanical', {})
+        self.start()
+        call = c.clients['mechanical'].call
+        def intercept(op, args=None, key=None):
+            result = call(op, args, key)
+            if op == 'checkpoint_bot_task':
+                c.clients['control'].call('send_bot_message', {'task_id': args['task_id'],
+                    'from_bot_id': 'control', 'kind': 'objection', 'blocking': True,
+                    'body': 'Reassess after a new observation', 'evidence': [c.base['id']]})
+            return result
+        c.clients['mechanical'].call = intercept
+        turns = []
+        def choose(ctx, *_):
+            turns.append(ctx)
+            if len(turns) == 1:
+                return c.action('prepare_candidate', self.proposal())
+            return c.action('finish', c.answer(status='blocked'))
+        parent = self.tick('mechanical', choose)
+        self.assertEqual(parent['status'], 'blocked')
+        self.assertEqual(turns[-1]['last_result']['error'], 'stale_basis')
+        self.assertEqual(turns[-1]['files']['mechanical.txt'], '2')
+        self.assertFalse(parent['children'])
