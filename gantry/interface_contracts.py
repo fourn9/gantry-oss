@@ -4,7 +4,8 @@ from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE, fields, item
 
 register('describe_api', {'surface':{'enum':['engineering','platform']},'operation':ID}, ['surface'],
          'List operations within the credential ceiling or retrieve a single input contract. Object access is checked separately.')
-register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpose':ENGINEERING_PURPOSE}, ['state_id'],
+register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpose':ENGINEERING_PURPOSE,
+         'with_cursor':{'type':'boolean'},'since':{'type':'string','maxLength':32768}}, ['state_id'],
          'Set purpose to plan, verify or handoff for strict per-measurement decisions, missing evidence and waits. Omit for legacy context.')
 CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
 register('request_engineering_check', {**CHECK,'engineering_basis':ENGINEERING_BASIS}, CHECK,

@@ -3,6 +3,7 @@ import base64
 from pathlib import Path
 
 from .client import Client
+from .engineering_delta import apply_engineering_delta
 from .interfaces import SURFACES
 from .model import digest, require
 
@@ -34,10 +35,14 @@ class _Surface(Client):
     def tool_inputs(self, project_id, snapshot):
         return self.call('get_tool_inputs',dict(project_id=project_id,snapshot=snapshot))
 
-    def context(self, state_id, *, baseline_state_id=None, purpose=None):
+    def context(self, state_id, *, baseline_state_id=None, purpose=None, with_cursor=False, since=None):
         args = {'state_id':state_id}
         if purpose is not None:
             args['purpose'] = purpose
+        if with_cursor:
+            args['with_cursor'] = True
+        if since is not None:
+            args['since'] = since
         if baseline_state_id:
             args['baseline_state_id'] = baseline_state_id
         return self.call('get_engineering_context',args)

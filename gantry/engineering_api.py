@@ -46,6 +46,8 @@ def bounded_context(fields):
 
 class EngineeringMixin:
     def cmd_get_engineering_context(self, s, actor, a, fx, n, con):
+        require('purpose' in a or not ('since' in a or 'with_cursor' in a),
+                'invalid_input','Delta reads require an explicit purpose')
         detail = self._development_view(s,actor,a['state_id'],con,preview=False)
         state = detail['state']
         d = self._dev_session(s,actor,state['session_id'])
@@ -59,7 +61,11 @@ class EngineeringMixin:
         if a.get('purpose'):
             report = self.cmd_get_design_assessment(s,actor,
                 {'baseline_state_id':base or state['id'],'state_id':state['id']}, [],[],con)
-            return engineering_brief.build(self,s,actor,detail,d,report,a['purpose'])
+            result = engineering_brief.build(self,s,actor,detail,d,report,a['purpose'])
+            if a.get('with_cursor') or 'since' in a:
+                from .engineering_delta import refresh
+                return refresh(self,s,actor,d,result,a.get('since'))
+            return result
         assessment = None
         if base:
             report = self.cmd_get_design_assessment(s, actor, {'baseline_state_id':base,'state_id':state['id']}, [],[],con)
