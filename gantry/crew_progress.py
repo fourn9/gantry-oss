@@ -30,11 +30,14 @@ def validate_policy(config):
                 'invalid_input', 'Pin a single mapped verification tool and an exact saved plan hash')
 
 
-def _blocked(full):
+def _blocked(full, *, saved_only=False):
     task = full['task']
     progress = full.get('work_progress')
+    allowed = progress is None or progress['status'] in ('common', 'conditional')
+    if saved_only:
+        allowed = _saved_candidate(full)
     return (task.get('studio_mode') == 'ask' or task.get('reply_request_id') or full.get('production')
-            or (progress is not None and progress['status'] not in ('common', 'conditional'))
+            or not allowed
             or (progress is not None and progress.get('consultation', {}).get('required'))
             or full.get('replan_required') or task.get('experience_check')
             or any(m['blocking'] and m['status'] != 'resolved' for m in full['messages'])
@@ -82,9 +85,14 @@ def guard_workspace(full, workspace):
 # The model specifies every edit, the recipient and the question. The Worker
 # copies the exact hashes/IDs and advances only through the ordinary actions.
 TEXT = {'type': 'string', 'minLength': 1, 'maxLength': 512}
+SAVED_CHECK = {'type': 'object', 'additionalProperties': False, 'required': ['verify_with', 'question'],
+               'properties': {'verify_with': TEXT, 'question': {**TEXT, 'maxLength': 2000}}}
+SAVED_GUIDE = ('When all intended edits are saved, prefer request_saved_check with verify_with '
+               '(independent Bot ID) and question. Check only this saved proposal. No edits or '
+               'future commitment. Read the returned evidence and submit separately.')
 PREPARE = {'type': 'object', 'additionalProperties': False,
            'required': ['edits', 'verify_with', 'question'],
-           'properties': {'verify_with': TEXT, 'question': {**TEXT, 'maxLength': 2000},
+           'properties': {**SAVED_CHECK['properties'],
              'edits': {'type': 'array', 'minItems': 1, 'maxItems': 4, 'items': {
                  'type': 'object', 'additionalProperties': False, 'required': ['path', 'content'],
                  'properties': {'path': TEXT, 'content': {'type': 'string', 'maxLength': 16384}}}}}}
@@ -95,10 +103,36 @@ GUIDE = ('If ready, prepare_candidate takes edits [{path,content}] (complete new
          'state and report paths. Inspect the answer and submit separately. Never assumes a pass.')
 
 
-def _manager(full):
+def _saved_candidate(full):
+    """A proposal can be measured even when the future build cannot be chosen."""
+    task = full['task']
+    current = full['development']['state']
+    progress = full.get('work_progress') or {}
+    source = progress.get('source') or {}
+    if (progress.get('status') != 'prefix_only' or not progress.get('frontier')
+            or progress.get('blocked_signals') or progress.get('infeasible_scenarios')
+            or progress.get('conflicts') or progress.get('commitments')
+            or any(key in progress and progress[key]['status'] != 'covered' for key in ('portfolio', 'sizing'))
+            or ('timing' in progress and progress['timing']['status'] != 'estimated')
+            or any(q['recommendation'] not in ('ask', 'defer', 'tie')
+                   for q in progress.get('consultation', {}).get('questions', []))):
+        return False
+    return (task.get('output_state') == current['id'] != task['state_id']
+            and source.get('state_id') == current['id'] and source.get('snapshot') == current['snapshot']
+            and source.get('sha256') and source['sha256'] == task['dependency_hashes'].get(source.get('path'))
+            and not any(c.get('state_id') in (None, current['id']) for c in full['children']))
+
+
+def _saved_basis(full):
+    """Recheck the exact input contract even after journal recovery."""
+    fields = ('submission_checks', 'submission_plan', 'dependency_hashes', 'write_scope')
+    return digest([full.get('work_progress'), {key: full['task'].get(key) for key in fields}])
+
+
+def _manager(full, *, saved_only=False):
     task = full['task']
     return (task.get('submission_checks', {}).get('independent') and task.get('submission_plan')
-            and not _blocked(full)
+            and not _blocked(full, saved_only=saved_only)
             and not any(c['status'] not in {'completed', 'failed', 'blocked', 'cancelled'}
                         for c in full['children']))
 
@@ -133,13 +167,44 @@ def _inline_hashes(full, shown, inputs):
     return hashes
 
 
+def _saved_inputs(full, shown, inputs, workspace):
+    """Pin the forecast and its premises. Require complete previews of changed inputs."""
+    task = full['task']
+    pin = task['submission_plan']
+    original = task['dependency_hashes']
+    manifest = full['development']['manifest']
+    source = full['work_progress']['source']
+    path = source['path']
+    if (path not in inputs or original.get(pin['path']) != pin['sha256']
+            or not inputs <= original.keys() or not inputs <= manifest.keys()
+            or manifest[path]['hash'] != source['sha256']):
+        return False
+    raw = read_file(workspace, path)
+    if hashlib.sha256(raw).hexdigest() != source['sha256']:
+        return False
+    premises = json.loads(raw)['sources']
+    if any(original.get(src['path']) != src['sha256'] or
+           manifest.get(src['path'], {}).get('hash') != src['sha256'] for src in premises):
+        return False
+    changed = {p for p in inputs if manifest[p]['hash'] != original[p]}
+    return bool(changed) and changed <= _inline_hashes(full, shown['files'], inputs).keys()
+
+
 def offer(context, full, workspace):
     """Only show the shortcut for small, complete files on an independent assignment."""
     _include_return(context, full)
-    if not _manager(full):
+    saved_only = (full.get('work_progress') or {}).get('status') == 'prefix_only'
+    if not _manager(full, saved_only=saved_only):
         return
     try:
         inputs, reports = _bound_plan(full, workspace)
+        if saved_only:
+            if (len(canonical(context).encode()) < 470000 and _saved_inputs(full, context, inputs, workspace)
+                    and any(_delegable(full, item['binding']['bot_id'], reports) for item in full['team'])):
+                context['action_schemas']['request_saved_check'] = SAVED_CHECK
+                context['action_guide']['request_saved_check'] = SAVED_GUIDE
+                context['instruction'] += ' ' + SAVED_GUIDE
+            return
     except (Fault, OSError, ValueError, RecursionError):
         return
     editable = _inline_hashes(full, context['files'], inputs)
@@ -194,16 +259,24 @@ def _delegable(full, target, paths):
     return False
 
 
-def prepare(full, shown, workspace, args):
+def prepare(full, shown, workspace, args, *, saved_only=False):
     from .contracts import validate
     from .connection_policy import clean_bytes
-    validate(args, PREPARE)
-    require(_manager(full) and 'prepare_candidate' in shown['action_schemas'],
+    validate(args, SAVED_CHECK if saved_only else PREPARE)
+    action = 'request_saved_check' if saved_only else 'prepare_candidate'
+    require(_manager(full, saved_only=saved_only) and action in shown['action_schemas'],
             'scope_denied', 'No independent candidate request available')
     guard_workspace(full, workspace)
     task = full['task']
     inputs, reports = _bound_plan(full, workspace)
-    paths = [e['path'] for e in args['edits']]
+    if saved_only:
+        require(shown.get('work_progress') == full['work_progress']
+                and all(shown['task'].get(key) == task.get(key) for key in
+                        ('id', 'attempt', 'discussion_version', 'output_state', 'submission_plan', 'dependency_hashes'))
+                and _saved_inputs(full, shown, inputs, workspace),
+                'scope_denied', 'Inspect the exact saved candidate and forecast before delegation')
+    edits = [] if saved_only else args['edits']
+    paths = [e['path'] for e in edits]
     hashes = _inline_hashes(full, shown['files'], inputs)
     require(len(set(paths)) == len(paths) and set(paths) <= set(hashes),
             'scope_denied', 'Use distinct editable inputs from the exact shown revision')
@@ -215,24 +288,29 @@ def prepare(full, shown, workspace, args):
         raise Fault('invalid_input', 'Use valid UTF-8 text') from None
     before = {p: m['hash'] for p, m in full['development']['manifest'].items()}
     steps = []
-    for edit in args['edits']:
+    for edit in edits:
         path = edit['path']
         target = hashlib.sha256(clean_bytes(edit['content'].encode())).hexdigest()
         if target != hashes[path]:
             before[path] = target
             steps.append({'edit': {**edit, 'expected_hash': hashes[path]}, 'after': digest(before)})
-    require(steps, 'invalid_input', 'Candidate does not change the shown inputs')
+    require(saved_only or steps, 'invalid_input', 'Candidate does not change the shown inputs')
     assignment = {'kind': 'verify', 'bot_id': args['verify_with'], 'title': 'Independent verification',
                   'completion': [args['question']], 'write_scope': sorted(reports), 'request_measurement': True,
                   'dependencies': sorted(inputs | {task['submission_plan']['path']}), 'after_tasks': []}
-    return {'task': task['id'], 'attempt': task['attempt'], 'discussion': task['discussion_version'],
+    intent = [task['id'], task['attempt'], full['development']['state']['id'], args]
+    binding = {'check_only': True, 'check_basis': _saved_basis(full)} if saved_only else {}
+    return {**binding, 'task': task['id'], 'attempt': task['attempt'], 'discussion': task['discussion_version'],
             'state_id': full['development']['state']['id'], 'edits': steps, 'assignment': assignment,
-            'intent': digest([task['id'], task['attempt'], full['development']['state']['id'], args])}
+            'intent': digest([action, binding, *intent] if saved_only else intent)}
 
 
 def resume(plan, full):
     task = full['task']
-    if not (_manager(full) and plan['task'] == task['id'] and plan['attempt'] == task['attempt']
+    saved_only = plan.get('check_only', False)
+    if saved_only and (plan['edits'] or plan['check_basis'] != _saved_basis(full)):
+        return None
+    if not (_manager(full, saved_only=saved_only) and plan['task'] == task['id'] and plan['attempt'] == task['attempt']
             and _delegable(full, plan['assignment']['bot_id'], plan['assignment']['write_scope'])
             and plan['discussion'] == task['discussion_version']
             and plan['state_id'] == full['development']['state']['id']):

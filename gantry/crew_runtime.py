@@ -518,7 +518,8 @@ def run_actions(client, initial, ref, infer, config, root):
                 persist(input_path, context)
                 with span(step, 'model'):
                     schema = SCHEMA
-                    extra = [k for k in (*FACTORY_ACTIONS, 'prepare_candidate') if k in context['action_schemas']]
+                    extra = [k for k in (*FACTORY_ACTIONS, 'prepare_candidate', 'request_saved_check')
+                             if k in context['action_schemas']]
                     if extra:
                         schema = {**SCHEMA, 'properties':{**SCHEMA['properties'],
                                   'action':{'enum':[*SCHEMA['properties']['action']['enum'], *extra]}}}
@@ -556,6 +557,10 @@ def run_actions(client, initial, ref, infer, config, root):
                 if saved.get('automatic'):
                     crew_progress.guard_workspace(full, workspace)
                     require(saved['input_state'] == full['development']['state']['id'], 'stale_basis', 'Candidate changed')
+                    if saved.get('candidate', {}).get('check_only'):
+                        require('work_assist' in config and
+                                crew_progress.resume(saved['candidate'], full) == saved['receipt'],
+                                'stale_basis', 'Review the latest saved check before dispatch')
                     if action == 'tool':
                         guard['before_measurement'] = True
                 client.call('check_bot_task', {**ref, 'before_action': True, **guard})
@@ -568,9 +573,10 @@ def run_actions(client, initial, ref, infer, config, root):
                 try: args = json.loads(output['arguments_json'])
                 except ValueError: raise Fault('invalid_input', 'Action arguments are not JSON')
                 require(isinstance(args, dict), 'invalid_input', 'Arguments must be an object')
-                if action == 'prepare_candidate':
+                if action in ('prepare_candidate', 'request_saved_check'):
                     require('work_assist' in config, 'scope_denied', 'Worker assistance is disabled')
-                    plan = crew_progress.prepare(full, json.loads((step/'input.json').read_text()), workspace, args)
+                    plan = crew_progress.prepare(full, json.loads((step/'input.json').read_text()), workspace,
+                                                 args, saved_only=action == 'request_saved_check')
                     saved.update(phase='completed', candidate=plan, result={
                         'intent': plan['intent'], 'steps': len(plan['edits']), 'verification_pending': True})
                     persist(marker, saved)
@@ -618,6 +624,8 @@ def run_actions(client, initial, ref, infer, config, root):
         with span(step, 'record'):
             _return_effect(client, saved, marker, 'record_args', 'record_bot_action', key + ':record', ref)
         if action != 'integrate' and safe_fingerprint(workspace) != saved['before']:
+            require(action != 'request_saved_check' and not saved.get('candidate', {}).get('check_only'),
+                    'stale_basis', 'Verification requests cannot checkpoint workspace changes')
             with span(step, 'checkpoint'):
                 if 'checkpoint_args' not in saved:
                     snapshot, missing = capture_workspace(client, workspace, key+':capture', full['zone'])

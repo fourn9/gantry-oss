@@ -39,6 +39,12 @@ Only complete, byte-matching text previews of existing, writable frozen-plan inp
 
 The sequence is interruptible. Each successful checkpoint survives interruption. An objection, assignment change, required reassessment, mismatched version, rejected action or unknown outcome stops automatic progress. Review the saved prefix and latest discussion before deciding again. Ordinary edit and delegation actions remain available for larger changes, binary or partially displayed inputs, manual work and subset plans. Every deterministic step links to the choice via an intent hash. A task can finish as completed only through the normal report path.
 
+## Check a saved proposal while future choices are open
+
+When a declared forecast permits only shared preparation (`prefix_only`), the Worker keeps batch edits disabled. A manager may still make ordinary, explicit edits to a digital proposal. After saving all intended changes, the manager can choose `request_saved_check` with exactly `{"verify_with":"lab","question":"Check the saved proposal against the assigned load cases."}`. The Worker binds a single independent verification to the current saved state and waits. This action accepts no edits, state override, command or approval. A measurement of a proposal cannot settle an unknown installation condition.
+
+Use the manager's existing `work_assist.planning_path`. Include that forecast in the independent plan inputs. Declare the plan, all inputs and forecast sources in the assignment dependencies. Keep the plan, forecast and its sources unchanged. At least one check input must have changed and every changed input must be fully visible and writable. A stale or incomplete forecast, mandatory consultation, active objection, out-of-scope reviewer or previous review of the same state prevents the shortcut. Missing information may require a new assignment or the ordinary manual path. The verifier needs their own pinned policy for automatic measurement. Review and submission still require separate decisions.
+
 ## Decide how far to proceed with missing information
 
 For an authorized full read use `EngineeringClient.context(state_id, purpose="plan", progress_path="planning.json")`. For the same projection in a Worker set `work_assist.planning_path` to that path. Save the plan as an ordinary versioned input. This advisory projection is separate from the engineering submission basis. The command requires artifact read access. Deltas intentionally exclude optional plans.

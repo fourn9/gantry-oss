@@ -19,3 +19,13 @@ Use Python 3.11+ standard library and existing Gantry contracts, e.g. `require(c
 - [x] Compare bounded searches to independent small enumerations. Confirm API and Worker parity.
 - [x] Run `python -m unittest discover -s tests -p 'test_*.py' -q`, `python -m gantry.security_check`, `node --test tests/test_*.mjs`, `node --test website/tests/*.mjs`, and a package smoke check.
 - [x] Review documentation, performance boundaries, defensive validation and owner-facing fallback.
+
+### Follow-up in this task · request a check without editing
+
+An uncertain future variant may allow only common preparation. Keep the batch edit path closed. A Bot that has explicitly saved a candidate can request the independent check on the current saved bytes with one new choice. No edits, fabricated success, new approval rights, implicit verification, inferred candidate or change to the old policy by default. Use the existing work assistance, frozen-plan, receipt and explicit submission path.
+
+- [x] Offer only on an independently checked, changed snapshot with a valid, pinned preparation-only forecast. Require current, fully declared input versions and an approved verifier. No blocked discussions or mandatory questions.
+- [x] Test positive and negative paths through the real worker. Reject editing, a wrong state, a changed discussion, stale sources, duplicate checking of the same candidate and wrong authority. Replay interrupted operations.
+- [x] Check payload and API compatibility, regressions and setup documentation. Keep operational studies and private inputs outside the source repository.
+
+The focused Worker suite includes loss and redelivery of the verification receipt. The caller still owns the proposal, the recipient, interpretation and submission. Revert to explicit delegation by omitting the optional forecast in the Worker configuration.
