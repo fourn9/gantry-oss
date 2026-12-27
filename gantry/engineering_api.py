@@ -53,6 +53,18 @@ class EngineeringMixin:
         from .engineering_candidate import view
         return view(self, s, actor, a['state_id'], con)
 
+    def cmd_prepare_engineering_candidate(self, s, actor, a, fx, n, con):
+        from .engineering_candidate import propose
+        return propose(self, s, actor, a, fx, n, con, saved=False)
+
+    def cmd_request_saved_engineering_check(self, s, actor, a, fx, n, con):
+        from .engineering_candidate import propose
+        return propose(self, s, actor, a, fx, n, con, saved=True)
+
+    def cmd_get_engineering_check_result(self, s, actor, a, fx, n, con):
+        from .engineering_candidate import result
+        return result(self, s, actor, a['contract_id'], con)
+
     def cmd_search_engineering_knowledge(self, s, actor, a, fx, n, con):
         from .engineering_knowledge import search
         return search(self,s,actor,a,con)
@@ -115,7 +127,7 @@ class EngineeringMixin:
         engineering_brief.recheck(self,s,actor,a,state['id'],con,{'plan','verify'})
         return self._request_verdict(s,actor,d,state,a,a['verdict_file'],fx,n,con)
 
-    def _request_verdict(self, s, actor, session, state, request, output, fx, n, con, *, process_id=None):
+    def _request_verdict(self, s, actor, session, state, request, output, fx, n, con, *, process_id=None, draft=None):
         require(not self._tool_blocked(s,state),'stale_basis','Refresh tool inputs')
         self._dev_paths([output])
         require(output not in self._manifest(s,state['snapshot']) and in_scope(output,session['write_scope']),
@@ -132,4 +144,4 @@ class EngineeringMixin:
         else:
             contract['engineering_check'] = True
         return self._propose_development_contract(s,actor,dict(session_id=session['id'],milestone_id=milestone['id'],
-                   input_state=state['id'],evidence=evidence,contract=contract),fx,n,con)
+                   input_state=state['id'],evidence=evidence,contract=contract),fx,n,con,draft=draft)

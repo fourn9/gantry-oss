@@ -200,6 +200,17 @@ def _unique_fields(items):
     return obj
 
 
+def premises(raw):
+    """The caller must not edit a premise while acting on the old forecast."""
+    require(0 < len(raw) <= LIMIT, 'invalid_input', 'Use a bounded plan')
+    try:
+        data = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
+        _validate(data)
+        return {row['path'] for row in data['sources']}
+    except (ValueError, RecursionError):
+        raise Fault('invalid_input', 'Use valid planning data') from None
+
+
 def project(core, s, actor, detail, con, path):
     """Read only a bounded plan in the caller's visible snapshot. No effective rights from data."""
     state = detail['state']

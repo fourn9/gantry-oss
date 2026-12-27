@@ -17,6 +17,7 @@ ENGINEERING = COMMON | ARTIFACTS | INSPECTION | commands("""
     query_evidence extract_json_evidence begin_change checkpoint_change share_change integrate_changes
     submit_change_review get_change_review list_change_reviews respond_to_change_review record_state_restore
     request_engineering_check get_engineering_work check_execution propose_unit_action request_unit_checks
+    prepare_engineering_candidate request_saved_engineering_check get_engineering_check_result
     propose_process_change request_process_regression studio_comment studio_inbox studio_acknowledge
 """)
 # An embedded application never receives delegated execution or administrative

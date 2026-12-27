@@ -64,7 +64,7 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
 
     READS |= {'get_validation_plan', 'get_evidence_view', 'query_evidence', 'read_artifact_batch', 'list_artifact_files'}
     READS.add('workspace_members')
-    READS.add('get_engineering_work')
+    READS |= {'get_engineering_work', 'get_engineering_check_result'}
     READS |= {'get_crew_setup', 'list_crew_setups', 'get_crew_setup_control'}
     READS |= {'studio_library','studio_related','studio_context','studio_overview', 'studio_work', 'studio_inbox', 'studio_team', 'list_bot_handoffs', 'get_onboarding', 'list_onboardings'}
     READS |= {'get_development_state', 'list_development_states', 'get_design_assessment'}
