@@ -1,5 +1,7 @@
 # Scoped work assistance
 
+[Use fast candidate checks from a local project or Engineering API client](EXTERNAL_AGENT_PROGRESS.md).
+
 Crew actions remain Bot decisions. A customer can enable mechanical steps in the approved private configuration for a development Worker with `agent_loop: true`. Existing Workers keep their usual behavior. The policy is part of the environment digest. Review and renew the runtime registration after changing it.
 
 ## Request one check
