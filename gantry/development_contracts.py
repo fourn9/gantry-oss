@@ -1,5 +1,6 @@
 """v0.11 contracts: all surfaces share these exact schemas."""
 from .contracts import register, S, I, O, A
+from .candidate_guard import INPUTS, PATH
 
 MODE = {'enum': ['record', 'suggest', 'execute']}
 CAPTURE = {'type': 'object', 'properties': {'scope': S, 'missing': A},
@@ -12,7 +13,10 @@ POLICY = {'mode': MODE, 'actors': A, 'write_scope': A, 'recipes': O,
 register('connect_development', {'title': S, 'zone': S, 'snapshot': S, 'requirements': A,
     'constraints': A, 'capture': CAPTURE, 'unverified': A, **POLICY},
     ['title', 'snapshot', 'capture', 'unverified', *POLICY])
-register('configure_development', {**REF, 'version': I, 'reason': S, **POLICY},
+CANDIDATE = {'type': ['object', 'null'], 'additionalProperties': False,
+    'properties': {'recipe': S, 'inputs': INPUTS, 'verdict_file': PATH, 'progress_path': PATH},
+    'required': ['recipe', 'inputs', 'verdict_file']}
+register('configure_development', {**REF, 'version': I, 'reason': S, **POLICY, 'candidate_check': CANDIDATE},
     ['session_id', 'version', 'reason', *POLICY])
 register('advance_development', {**REF, 'version': I, 'snapshot': S, 'reason': S,
     'capture': CAPTURE, 'unverified': A}, ['session_id', 'version', 'snapshot', 'reason', 'capture', 'unverified'])

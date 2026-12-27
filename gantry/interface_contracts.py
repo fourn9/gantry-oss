@@ -12,6 +12,8 @@ register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpo
          'with_cursor':{'type':'boolean'},'since':{'type':'string','maxLength':32768}}, ['state_id'],
          'Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.')
 CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
+register('get_engineering_work', {'state_id':ID}, ['state_id'],
+         'Read complete editable inputs, optional conditional planning, exact basis and available draft actions. Requires an owner-approved candidate check.')
 register('request_engineering_check', {**CHECK,'engineering_basis':ENGINEERING_BASIS}, CHECK,
          'Propose a delegated check on an exact active state with a new verdict output. Does not launch a process.')
 register('project_events', {**PROJECT, **PAGE}, PROJECT,

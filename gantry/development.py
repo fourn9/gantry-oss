@@ -91,6 +91,11 @@ class DevelopmentMixin:
         d = self._dev_session(s, actor, a['session_id']); self._dev_human(actor, d)
         require(d['version'] == a['version'], 'stale_basis', 'Delegation changed')
         d.update(self._dev_policy(s, a)); d['version'] += 1
+        # A replacement policy never inherits consent to run checks on unselected drafts.
+        d.pop('candidate_check', None)
+        if a.get('candidate_check'):
+            from .engineering_candidate import configure
+            configure(self, s, actor, d, a['candidate_check'])
         d['reason'] = a['reason']
         # Running jobs remain reserved. Workers observe revoked delegation and stop.
         for e in list(s.get('dev_executions', {}).values()):
