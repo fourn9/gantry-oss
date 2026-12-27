@@ -391,7 +391,8 @@ def tick(client, session_id, provider, recipes, journal_dir):
             # A requested measurement needs its own instrument run and receipt.
             # General work contracts retain their existing exact-state reuse.
             recipe = recipes.get(c['recipe'])
-            if isinstance(recipe, dict) and 'measurement' not in recipe and validate_recipe(recipe) == c['recipe_hash']:
+            if (not c.get('draft_binding') and isinstance(recipe, dict)
+                    and 'measurement' not in recipe and validate_recipe(recipe) == c['recipe_hash']):
                 reuse = client.call('reuse_contract', {'contract_id': c['id'], 'version': c['version']})
                 if reuse['reused']: return {'mentor': suggested, 'reuse': reuse}
             if check['allowed']:

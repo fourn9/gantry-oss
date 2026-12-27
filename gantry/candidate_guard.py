@@ -12,6 +12,14 @@ EDITS = {'type': 'array', 'minItems': 1, 'maxItems': 4, 'items': {
 LIMIT = 48000
 
 
+def changed(work, args):
+    """Suppress repeated content only after a fresh access, policy and input check."""
+    if args.get('if_work_basis') == work['work_basis']:
+        return dict(state_id=work['state_id'], work_basis=work['work_basis'],
+                    unchanged=True, formal_adoption=False)
+    return work
+
+
 def text(raw):
     try:
         require(len(raw) <= 16384 and b'\x00' not in raw, 'invalid_input', 'Use small UTF-8 text inputs')

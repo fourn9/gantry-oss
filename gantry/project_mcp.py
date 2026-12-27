@@ -27,7 +27,7 @@ TOOLS = {
 _CHECK = {'paths': INPUTS, 'work_basis': BASIS, 'rationale': {**S, 'maxLength': 2048},
           'command': S, 'request_id': S}
 TOOLS.update({
-    'project_work': ('work', schema({'paths': INPUTS}, ['paths']),
+    'project_work': ('work', schema({'paths': INPUTS, 'if_work_basis': BASIS}, ['paths']),
         'Read 1–4 editable paths from the clean main checkpoint. For a pinned plan, compute common steps, '
         'conditional designs, least-cost variant coverage, sizing and consultation value. Includes checks '
         'and work_basis. Use the same paths when acting.'),

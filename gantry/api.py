@@ -55,9 +55,12 @@ class EngineeringClient(_Surface):
     """Direct agent use. Propose checks here. Execute approved recipes with a separate Runner."""
     surface = 'engineering'
 
-    def work(self, state_id):
+    def work(self, state_id, *, if_work_basis=None):
         """Read complete editable inputs and the owner-approved check for this exact head."""
-        return self.call('get_engineering_work', dict(state_id=state_id))
+        args = dict(state_id=state_id)
+        if if_work_basis is not None:
+            args['if_work_basis'] = if_work_basis
+        return self.call('get_engineering_work', args)
 
     def prepare_candidate(self, work, *, edits, rationale, key):
         """Submit complete text edits and request an offline check, without selecting the draft."""
@@ -69,9 +72,12 @@ class EngineeringClient(_Surface):
         return self.call('request_saved_engineering_check', dict(state_id=work['state_id'],
                          work_basis=work['work_basis'], rationale=rationale), key)
 
-    def check_result(self, contract_id):
+    def check_result(self, contract_id, *, if_result_basis=None):
         """Read current evidence for this proposal, including negative results."""
-        return self.call('get_engineering_check_result', dict(contract_id=contract_id))
+        args = dict(contract_id=contract_id)
+        if if_result_basis is not None:
+            args['if_result_basis'] = if_result_basis
+        return self.call('get_engineering_check_result', args)
 
     def knowledge(self, state_id, query, **options):
         return self.call('search_engineering_knowledge',dict(state_id=state_id,query=query,**options))

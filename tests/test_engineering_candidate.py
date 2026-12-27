@@ -240,3 +240,32 @@ class Candidate(fixture.Line):
         with self.assertRaisesRegex(Fault, 'Refresh the work view'):
             self.prepare(work)
         self.assertEqual(self.call('development_state',session_id=self.sid)['contracts'], [])
+
+    def test_no_model_needed_for_unchanged_work_and_runner_poll(self):
+        from gantry.runner import tick
+        self.enable()
+        w = self.work()
+        brief = self.call('get_engineering_work', token=self.agent, state_id=self.base,
+                          if_work_basis=w['work_basis'])
+        self.assertEqual(brief, dict(state_id=self.base, work_basis=w['work_basis'],
+                                    unchanged=True, formal_adoption=False))
+        p = self.prepare(w)
+        self.assertEqual(p['continuation'], 'await_runner')
+        self.assertEqual(self.result(p)['continuation'], 'await_runner')
+        tick(self.runner, self.sid, None, {'bench':self.recipe}, self.directory.parent/'automatic')
+        info = self.result(p)
+        self.assertEqual(info['status'], 'passed')
+        self.assertEqual(info['continuation'], 'review_evidence')
+        self.assertEqual(self.call('get_engineering_check_result', token=self.agent, contract_id=p['contract_id'],
+                         if_result_basis=info['result_basis'])['unchanged'], True)
+        next_work = self.call('get_engineering_work', token=self.agent, state_id=p['state_id'],
+                              if_work_basis=w['work_basis'])
+        self.assertNotIn('unchanged', next_work)
+        self.assertEqual(next_work['contract_id'], p['contract_id'])
+        self.assertNotIn('request_saved_engineering_check', next_work['actions'])
+        self.configure(candidate_check=None)
+        stale = self.call('get_engineering_check_result', token=self.agent,
+                          contract_id=p['contract_id'], if_result_basis=info['result_basis'])
+        self.assertEqual(stale['status'], 'stale')
+        self.assertEqual(stale['continuation'], 'refresh')
+        self.assertNotIn('report', stale)

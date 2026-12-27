@@ -51,7 +51,8 @@ def bounded_context(fields):
 class EngineeringMixin:
     def cmd_get_engineering_work(self, s, actor, a, fx, n, con):
         from .engineering_candidate import view
-        return view(self, s, actor, a['state_id'], con)
+        from .candidate_guard import changed
+        return changed(view(self, s, actor, a['state_id'], con), a)
 
     def cmd_prepare_engineering_candidate(self, s, actor, a, fx, n, con):
         from .engineering_candidate import propose
@@ -62,8 +63,8 @@ class EngineeringMixin:
         return propose(self, s, actor, a, fx, n, con, saved=True)
 
     def cmd_get_engineering_check_result(self, s, actor, a, fx, n, con):
-        from .engineering_candidate import result
-        return result(self, s, actor, a['contract_id'], con)
+        from .engineering_candidate import continuation
+        return continuation(self, s, actor, a, con)
 
     def cmd_search_engineering_knowledge(self, s, actor, a, fx, n, con):
         from .engineering_knowledge import search

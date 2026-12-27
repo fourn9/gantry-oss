@@ -86,7 +86,7 @@ def view(core, s, actor, state_id, con):
                   check=rule, gaps=brief['gaps'], formal_adoption=False)
     if change and change.get('checked_head') == state_id:
         result['contract_id'] = change['candidate_contract']
-    result['work_basis'] = digest([result, brief['engineering_basis'], session['version']])
+    result['work_basis'] = digest([actor['id'], result, brief['engineering_basis'], session['version']])
     return result
 
 
@@ -143,7 +143,7 @@ def propose(core, s, actor, a, fx, n, con, *, saved):
     core._dev_save(s, fx, 'dev_changes', change)
     return dict(state_id=state['id'], snapshot=state['snapshot'], change_id=change['id'],
                 change_version=change['version'], contract_id=contract['id'], status='proposed',
-                formal_adoption=False, verification='unverified')
+                formal_adoption=False, verification='unverified', continuation='await_runner')
 
 
 def current(core, s, contract):
@@ -205,3 +205,18 @@ def result(core, s, actor, contract_id, con):
     else:
         return dict(info, status='incomplete', reasons=['inspect_verdict_file'])
     return dict(info, status='passed' if submission['condition_met'] else 'failed')
+
+
+def continuation(core, s, actor, args, con):
+    """Delivery and unchanged polls produce no extra hypotheses, reviews or model jobs."""
+    info = result(core, s, actor, args['contract_id'], con)
+    status = info['status']
+    info['continuation'] = {
+        'proposed': 'await_runner', 'running': 'await_runner', 'stale': 'refresh',
+        'passed': 'review_evidence', 'failed': 'revise_or_review',
+    }.get(status, 'inspect')
+    basis = digest([actor['id'], info])
+    if basis == args.get('if_result_basis') and status in ('proposed', 'running', 'passed', 'failed'):
+        info = {k: info[k] for k in ('contract_id', 'state_id', 'status', 'continuation', 'formal_adoption')}
+        info['unchanged'] = True
+    return dict(info, result_basis=basis)

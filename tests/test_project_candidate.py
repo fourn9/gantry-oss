@@ -198,3 +198,14 @@ class LocalCandidate(unittest.TestCase):
         self.assertEqual(row['check']['status'], 'incomplete')
         self.assertTrue(row['check']['truncated'])
         self.assertLess(len(row['check']['output']), len(observed['output']))
+
+    def test_unchanged_recheck_avoids_repeating_content_and_detects_dirty_input(self):
+        self.open(forecast=True)
+        original = self.work()
+        args = dict(paths=self.paths, if_work_basis=original['work_basis'])
+        same = dispatch(self.project, 'project_work', args)
+        self.assertEqual(same, dict(state_id=original['state_id'], work_basis=original['work_basis'],
+                                    unchanged=True, formal_adoption=False))
+        (self.root/'a.txt').write_text('different')
+        with self.assertRaises(Fault):
+            dispatch(self.project, 'project_work', args)

@@ -96,7 +96,7 @@ def _apply(project, args, key, work, hashes, updates):
 def perform(project, action, a, key):
     work, hashes = _view(project, a['paths'])
     if action == 'work':
-        return work
+        return guard.changed(work, a)
     journal = private_dir(project.meta/'operations')/(hashlib.sha256(key.encode()).hexdigest()+'.json')
     fingerprint = digest({'action': action, 'args': a})
     if journal.exists():
