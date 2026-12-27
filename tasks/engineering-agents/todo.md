@@ -6,5 +6,7 @@
 - [x] Checkpoint. SDK, HTTP, OpenAPI and engineering MCP exercises.
 - [x] Project work context and MCP tools. Test scoped planning and explicit hashes.
 - [x] Local guarded edits and saved check. Test read-only input protection, uncertainty, recovery, sandbox and no false verification.
-- [ ] Checkpoint. Full suite, instructions and package smoke.
-- [ ] Separate end-to-end real-client measurement from synthetic controls. Report limitations and keep experiment evidence private.
+- [x] Checkpoint. Full suite, instructions and package smoke.
+- [x] Separate measured Codex development from functional controls. Report limitations and keep experiment evidence private.
+- [x] Check Claude Code local MCP discovery and the installed package without a model call.
+- [ ] Measure Claude Code end to end when an authenticated subscription is available. No paid fallback.
