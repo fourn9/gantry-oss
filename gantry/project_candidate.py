@@ -123,9 +123,9 @@ def perform(project, action, a, key):
     current, latest = _view(project, a['paths'])
     require(latest == hashes and state == current['state_id'] == receipt['state_id']
             and receipt['input_hash'] == digest(hashes), 'stale_basis', 'Checked input or draft changed')
-    status = ('incomplete' if observed['reason'] else 'passed' if observed['exit_code'] == 0 else 'failed')
+    status = ('incomplete' if observed['reason'] else 'completed' if observed['exit_code'] == 0 else 'failed')
     check = {k: observed[k] for k in ('exit_code', 'reason', 'seconds', 'sandbox')}
-    check.update(status=status, command=a['command'], receipt_id=receipt['id'], input_hash=receipt['input_hash'],
+    check.update(status=status, scope='command_exit_only', command=a['command'], receipt_id=receipt['id'], input_hash=receipt['input_hash'],
                  output_hash=receipt['output_hash'], output=observed['output'][:8192],
                  truncated=len(observed['output']) > 8192, evidence_kind=receipt['evidence_kind'])
     result = {'state_id': state, 'work_basis': current['work_basis'], 'check': check,

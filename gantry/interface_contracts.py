@@ -14,7 +14,7 @@ register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpo
          'Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.')
 CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
 register('get_engineering_work', {'state_id':ID}, ['state_id'],
-         'Read complete editable inputs, optional conditional planning, exact basis and available draft actions. Requires an owner-approved candidate check.')
+         'Read editable inputs, exact basis and draft actions. With a pinned plan, compute common steps, conditional designs, least-cost coverage, sizing and consultation value. Requires an owner-approved candidate check.')
 DRAFT = {'state_id': ID, 'work_basis': BASIS, 'rationale': TEXT}
 register('prepare_engineering_candidate', {**DRAFT, 'edits': EDITS}, [*DRAFT, 'edits'],
          'Save 1–4 complete text replacements from get_engineering_work and request one offline check on the result. Never selects or approves the change.')

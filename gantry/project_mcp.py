@@ -28,8 +28,9 @@ _CHECK = {'paths': INPUTS, 'work_basis': BASIS, 'rationale': {**S, 'maxLength': 
           'command': S, 'request_id': S}
 TOOLS.update({
     'project_work': ('work', schema({'paths': INPUTS}, ['paths']),
-        'Read 1–4 editable text inputs from the clean main checkpoint, bounded planning guidance, '
-        'approved checks and work_basis. Use the same paths when acting.'),
+        'Read 1–4 editable paths from the clean main checkpoint. For a pinned plan, compute common steps, '
+        'conditional designs, least-cost variant coverage, sizing and consultation value. Includes checks '
+        'and work_basis. Use the same paths when acting.'),
     'project_prepare_candidate': ('prepare-candidate', schema({**_CHECK, 'edits': EDITS}, [*_CHECK, 'edits']),
         'Apply selected complete UTF-8 replacements against project_work, save a draft and run one '
         'named local check. No adoption or independent review. Reuse request_id on retry.'),

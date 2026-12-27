@@ -139,8 +139,10 @@ class DevelopmentMixin:
             if c['stale_requirements']:
                 reasons.append('stale_requirements')
             blocked[c['id']] = reasons
-            target = bool(c.get('draft_binding')) or c['input_snapshot'] == d['snapshot']
-            c['applicable'] = target and c['generation'] == d['generation'] and not reasons
+            eligible = c['generation'] == d['generation'] and not reasons
+            c['applicable'] = not c.get('draft_binding') and c['input_snapshot'] == d['snapshot'] and eligible
+            if c.get('draft_binding'):
+                c['draft_applicable'] = eligible
         for e in result['executions']:
             reasons = list(blocked.get(e.get('contract_id'),[]))
             if e['status']=='running' and e['origin']=='delegated':

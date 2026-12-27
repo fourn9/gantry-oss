@@ -93,6 +93,9 @@ class Candidate(fixture.Line):
         self.assertEqual(result['status'], 'proposed')
         self.assertFalse(result['formal_adoption'])
         self.assertEqual(self.result(result)['status'], 'proposed')
+        contract = self.call('development_state', session_id=self.sid)['contracts'][0]
+        self.assertTrue(contract['draft_applicable'])
+        self.assertFalse(contract['applicable'])
         self.assertFalse(self.call('check_execution', token=self.agent, contract_id=result['contract_id'])['allowed'])
         self.assertFalse(self.call('check_execution', contract_id=result['contract_id'])['allowed'])
         self.assertTrue(self.runner.call('check_execution', {'contract_id':result['contract_id']})['allowed'])
