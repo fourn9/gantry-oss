@@ -221,23 +221,31 @@ def project(core, s, actor, detail, con, path):
             and _artifact_access(core, actor, con, state['snapshot']),
             'unauthorized', 'Progress requires artifact read access to the selected state')
     info = manifest.get(path)
+    raw = (b''.join(core.store.verified_parts(info)) if info and 0 < info['size'] <= LIMIT else None)
+    refs = state['context'].get('requirement_refs', [])
+    return project_saved(raw, detail, path, lambda: stale_refs(s, refs))
+
+
+def project_saved(raw, detail, path, stale):
+    """Project a previously authorized and hash-checked snapshot, without opening any paths."""
+    state, manifest = detail['state'], detail['manifest']
+    info = manifest.get(path)
     source = {'state_id': state['id'], 'snapshot': state['snapshot'], 'path': path,
               'sha256': info['hash'] if info else None}
 
     def hold(reason):
         return {'status': reason, 'source': source, 'verified': False, 'formal_adoption': False}
 
-    if not info or not 0 < info['size'] <= LIMIT:
+    if not info or not raw or not 0 < len(raw) <= LIMIT:
         return hold('source_unavailable')
     try:
-        raw = b''.join(core.store.verified_parts(info))
         data = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
         groups, complete = _validate(data)
         if (any(src['path'] == path or manifest.get(src['path'], {}).get('hash') != src['sha256']
                 for src in data['sources']) or (detail.get('tool_inputs') or {}).get('blocked')):
             return hold('stale_inputs')
         refs = state['context'].get('requirement_refs', [])
-        if sorted(data['requirement_refs'], key=canonical) != sorted(refs, key=canonical) or stale_refs(s, refs):
+        if sorted(data['requirement_refs'], key=canonical) != sorted(refs, key=canonical) or stale():
             return hold('stale_requirements')
         result = {**_analyze(data, groups, complete), 'source': source, 'requirements_linked': bool(refs)}
         if len(canonical(result).encode()) > MAX_RESULT:
