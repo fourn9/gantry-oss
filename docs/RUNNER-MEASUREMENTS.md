@@ -1,6 +1,6 @@
 # Carry measurement evidence into a design revision
 
-See [Engineering briefs and physical evidence](ENGINEERING_BRIEF.md) for versioned measurement decisions, delta reads and guarded handoffs.
+See [Engineering briefs and physical evidence](ENGINEERING_BRIEF.md) for versioned measurement decisions, delta reads and guarded handoffs. The [evidence guide](LEDGER_CORE_EVIDENCE.md) covers scoped transfer, interrupted reports, retries, corrections and change traces.
 
 Open the shared revision in Studio and select the **Measurements** summary beside the revision note, or open **Checks**. Each recorded check has an action for the selected version. Expand **Evidence** to see the source result and the reason for reuse or re-execution. A CAD length can still describe an unchanged CAD file after a controller edit. A travel-limit check that also reads the controller needs to run on the new combination. The source's numerical result can be a failing observation.
 

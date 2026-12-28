@@ -70,9 +70,29 @@ class ProjectionTests(unittest.TestCase):
         row = self.row(target)
         self.assertEqual((row['decision'],row['status'],row['reassessment']['original_status']),
                          ('reusable','fail','pass'))
+        view = self.f.call('get_engineering_context',dict(state_id=target['id'],purpose='verify'))
+        check, = view['measurements']
+        self.assertIn('reassessment',check)
+        self.assertNotIn('criterion',check['confirmed_unchanged'])
+        self.assertEqual(view['measurement_outcome'],'failed_check')
         self.assertEqual(self.f.call('get_development_state',{'state_id':target['id']})['status']['verification'],'unverified')
         altered = self.f.revise_plan(lambda p:p['checks'][0]['criteria'][0].update(unit='cm'))
         self.assertNotEqual(self.row(altered)['decision'],'reusable')
+
+    def test_submission_pins_recompute_source_feature_before_delivery(self):
+        from gantry.measurement_scope import submission_pins
+        self.feature()
+        stale = self.f.change(**{'part.json':canonical(dict(self.source,offset=17))})
+        with self.f.service.store.connect() as con:
+            state = self.f.service.store.state(con)
+            def pins(target):
+                manifest = self.f.service._manifest(state,target['snapshot'])
+                return submission_pins(self.f.service,self.f.check,{'scope_observation':self.f.trace},
+                                       manifest,context=target['context'])
+            self.assertIn('part.json',pins(self.f.base))
+            with self.assertRaises(Fault) as ex:
+                pins(stale)
+            self.assertEqual(ex.exception.code,'evidence_required')
 
     def test_return_to_old_assembly_identifier_cannot_restore_certainty(self):
         self.feature()

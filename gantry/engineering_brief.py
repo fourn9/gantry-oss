@@ -26,12 +26,17 @@ def _confirmed(row, proof):
     if 'subject_binding_changed' not in changes and row.get('target_subject') == proof['subject']:
         matched.extend(('unit', 'assembly', 'configuration'))
     if 'check_definition_changed' not in changes:
-        matched.extend(('conditions', 'criterion', 'procedure'))
+        if 'conditions_changed' not in changes:
+            matched.append('conditions')
+        if 'criterion_changed' not in changes and 'reassessment' not in row:
+            matched.append('criterion')
+        if 'procedure_changed' not in changes:
+            matched.append('procedure')
         if row.get('requirement_refs') and not row.get('requirement_changes'):
             matched.append('requirement')
         if 'input_changed' not in changes:
             matched.append('direct_inputs')
-        if ('observed_dependency_changed' not in changes and
+        if (not changes.intersection({'observed_dependency_changed','dependency_scope_changed'}) and
                 proof['coverage'] == 'attested_for_declared_branches'):
             matched.append('branch_inputs')
     return matched
@@ -81,13 +86,15 @@ def _broken(item):
 
 
 def outcome(items, partial):
-    if not partial and any(i.get('inspection',{}).get('verdict')=='fail' or 'prior_failure' in i['decision_reasons']
-           for i in items):
-        return 'failed_check'
     if partial or not items:
         return 'hold'
+    # The current acquisition failure is the next action. Preserve earlier
+    # violations in decision_reasons without mislabelling an aborted process.
     if any(_broken(i) for i in items):
         return 'execution_failed'
+    if any(i.get('inspection',{}).get('verdict')=='fail' or 'prior_failure' in i['decision_reasons']
+           for i in items):
+        return 'failed_check'
     if any(i['decision']=='hold' for i in items):
         return 'hold'
     if any(i['decision']=='rerun' for i in items):
