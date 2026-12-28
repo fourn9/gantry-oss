@@ -277,7 +277,7 @@ class DevelopmentMixin:
         e = s.get('dev_executions',{}).get(submission.get('execution_id'), {})
         return (contract.get('status')=='done' and contract.get('generation')==session['generation']
                 and session['recipes'].get(contract.get('recipe'))==contract.get('recipe_hash')
-                and submission.get('condition_met') and inspection.supports(s,e,contract)
+                and submission.get('condition_met') and inspection.supports(self,s,e,contract)
                 and inspection.accessible(self,s,actor,e) and not inspection.conflicts(s,contract,e)
                 and not self._external_blocks(s,contract))
 

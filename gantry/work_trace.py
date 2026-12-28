@@ -55,7 +55,8 @@ def record(core,s,actor,a,fx):
         require('phase' in a and 'span_id' not in a,'invalid_input','Name a new phase')
         if 'parent_id' in a:
             parent = lookup('parent_id')
-            require(parent['status'] in ACTIONS,'invalid_state','The parent already finished')
+            require(parent['status'] in ACTIONS and now>=parent['events'][0]['at'],
+                    'invalid_state','The parent is closed or its start is in the future')
         span = dict(key,id=uid('span'),parent_id=a.get('parent_id'),phase=a['phase'],
                     actor=actor['id'],events=[],created_seq=s['seq']+1)
     else:
@@ -64,6 +65,11 @@ def record(core,s,actor,a,fx):
         require(actor['id']==span['actor'],'unauthorized','Only the original actor may update a phase')
         require(action in ACTIONS.get(span['status'],set()) and now>=span['events'][-1]['at'],
                 'invalid_state','Invalid phase transition or clock reversal')
+        if action in {'finish','abort'}:
+            children = records_for(s.get('dev_work_spans',{}),'subject_id',change['id'])
+            require(all(c['status'] not in ACTIONS and c['events'][-1]['at']<=now
+                        for c in children if c['parent_id']==span['id']),
+                    'invalid_state','Close child phases before closing their parent')
     require(len(span['events'])<255 or action in {'finish','abort'},'invalid_state','Finish and start a new span')
     span['status'] = STATUS[action]
     span['events'].append(dict(action=action,at=now))

@@ -129,3 +129,20 @@ class NarrowRunner(unittest.TestCase):
             with self.assertRaises(Fault) as caught:
                 self.execute(c)
             self.assertEqual(caught.exception.code,'evidence_invalid')
+
+    def test_prelaunch_cancellation_preserves_parent_not_partial_tree(self):
+        c = self.bind()
+        owner = self
+        client = self.client
+        class Cancel:
+            def call(self, name, args=None, key=None):
+                if name=='development_state' and owner.detail()['executions']:
+                    e = owner.detail()['executions'][0]
+                    if e['status']=='running':
+                        owner.call('cancel_execution',dict(execution_id=e['id'],reason='Stop before launch'))
+                return client.call(name,args,key)
+        with patch('gantry.runner.subprocess.Popen',side_effect=AssertionError('launched after cancel')):
+            result = self.execute(c,Cancel())
+        self.assertEqual(result['status'],'cancelled')
+        self.assertEqual(result['output_snapshot'],self.snapshot)
+        self.assertNotEqual(result['engineering_verdict'],'pass')

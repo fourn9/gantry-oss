@@ -123,3 +123,40 @@ class InspectionDecisions(unittest.TestCase):
         e = self.f.record(requested=True,verdict='pass',width=10)
         self.assertEqual(self.evaluate(e)['verdict'],'pass')
         self.assertEqual(self.view()['status']['verification'],'unknown')
+
+    def test_previous_unknown_followed_by_a_different_submission_cannot_disappear(self):
+        import test_measurement_scope
+        f = test_measurement_scope.ScopedFixture()
+        f.setUp()
+        self.addCleanup(f.tearDown)
+        f.scoped()
+        f.capture(requested=True,width=10)
+        e = f.capture(width=10)
+        latest = next(c for c in f.detail()['contracts'] if c['id']==e['contract_id'])
+        row, = f.view(f.base)['items']
+        self.assertEqual(row['decision'],'hold')
+        self.assertIn('uncorrected_observation', row['reasons'])
+        self.assertFalse(latest['submission']['condition_met'])
+        self.assertEqual(f.view(f.change(**{'notes.txt':'unrelated'}))['items'][0]['decision'],'hold')
+
+    def test_same_size_receipt_corruption_does_not_release_dependencies(self):
+        e = self.f.record(requested=True,width=10,verdict='pass')
+        self.assertEqual(self.evaluate(e)['verdict'],'pass')
+        c = self.contract(e)
+        m = next(x for x in self.f.detail()['milestones'] if x['status']=='pending')
+        dependent = self.f.contract()
+        dependent['completion'].pop('verdict_file')
+        other = self.f.call('mentor_propose',dict(session_id=e['session_id'],milestone_id=m['id'],
+            input_state=e['input_state'],evidence=[e['input_state']],
+            contract={**dependent,'dependencies':[c['id']]}))
+        logs = self.f.call('restore_artifact',dict(revision_id=e['logs_snapshot'],metadata_only=True))
+        info = logs['manifest']['files']['receipt.json']
+        blob = self.f.service.store.blobs/info['hash']
+        original = blob.read_bytes()
+        try:
+            blob.write_bytes(b'0'*len(original))
+            self.assertNotEqual(self.view()['status']['verification'],'pass')
+            self.assertFalse(self.f.start(other)['allowed'])
+            self.assertEqual(self.evaluate(e)['verdict'],'unknown')
+        finally:
+            blob.write_bytes(original)

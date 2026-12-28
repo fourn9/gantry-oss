@@ -309,7 +309,8 @@ class ContinuityMixin:
             'input_snapshot': state['snapshot'], 'result_snapshot': e['output_snapshot'],
             'verdict': e['engineering_verdict'], 'at': self.clock(), 'actor': actor['id']}
         from . import inspection
-        if evaluation['verdict']=='pass' and not inspection.supports(s,e,c):
+        require(inspection.accessible(self,s,actor,e),'scope_denied','Execution evidence is unavailable')
+        if evaluation['verdict']=='pass' and not inspection.supports(self,s,e,c):
             evaluation['verdict']='unknown'
         if 'corrects' in a or 'correction_reason' in a:
             inspection.correction(self,s,actor,state,self._dev_get(s,'dev_contracts',c['id']),e,a,fx,evaluation)

@@ -115,7 +115,12 @@ def _observation(service, row, e, c, config, manifests, context, *, checkpoint=F
             info = before.get(path)
             _check(info and after.get(path,{}).get('hash')==info['hash'],'feature_source_missing_or_changed')
             return files.verified_bytes(info,1024**2)
-        row['source_proof'] = feature_provenance.prove(check,before,context,read_source)
+        try:
+            row['source_proof'] = feature_provenance.prove(check,before,context,read_source)
+        except (Fault,ValueError,TypeError,KeyError,IndexError,OverflowError,RecursionError,OSError,AttributeError) as exc:
+            # A completed observation with unresolved source provenance can
+            # still carry a known violation. Keep it and block any positive use.
+            row['capture_reasons'].append(exc.code if isinstance(exc,Fault) else 'feature_binding_invalid')
     if row.get('scope_required'):
         row['unbound_geometry'] = feature_provenance.unbound(before,check)
     for key in details:
@@ -290,7 +295,7 @@ class _EvidenceFiles:
             self.json_cache[key] = data
         return self.json_cache[key]
 
-    def check_row(self, con, row, target_manifest):
+    def check_row(self, con, row, target_manifest, *, lookup=None):
         scoped = bool(row.get('scope_evidence'))
         files = [(row['source_snapshot'],row['plan_path'],scoped), (row['logs_snapshot'],'recipe.json',scoped)]
         if row.get('observation_snapshot'):
@@ -306,7 +311,8 @@ class _EvidenceFiles:
             paths.add(declaration['subject_path'])
             files.extend((row['source_snapshot'], path, True) for path in sorted(paths))
         for revision, path, verify in files:
-            reason = self.check(file_info(con, revision, path), verify)
+            info = lookup(revision, path) if lookup else file_info(con,revision,path)
+            reason = self.check(info, verify)
             if reason: return reason
         for path in [row['plan_path'],*row['inputs']]:
             reason = self.check(target_manifest.get(path),verify=scoped)
@@ -431,7 +437,8 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
         if row['check_id']:
             known[row['recipe_hash']] = {k:row[k] for k in ('plan_path','check_id','plan_sha256')}
     grouped = {}
-    adverse = set()
+    from . import inspection
+    adverse = {}
     for row, available in candidates:
         identity = known.get(row['recipe_hash'])
         # A hidden row's own trusted identity may be used to suppress an old
@@ -442,11 +449,16 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
                 continue
             row = {**row, **identity}
         versions = grouped.setdefault((row['plan_path'],row['check_id']), {})
-        if available and row['status']=='fail':
-            adverse.add((row['state_id'],row['plan_path'],row['check_id']))
+        if row['state_id'] in versions:
+            if available is None:
+                result['partial'] = True
+            else:
+                reason = inspection.prior_reason(s,row)
+                if reason:
+                    key = (row['state_id'],row['plan_path'],row['check_id'],row['plan_sha256'])
+                    adverse.setdefault(key,set()).add(reason)
         versions.setdefault(row['state_id'], (row, available))  # newest completion on that state
     seen = set()
-    from . import inspection
     try:
         inventory = inspection.inventory(service,state,manifest)
         required_in_plans = {key for key, check in inventory.items() if check.get('required',True)}
@@ -489,8 +501,9 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
         if not target_available:
             item['reasons'].append('target_artifact_unavailable')
         seen.add((row['plan_path'], row['check_id']))
-        if row['status']=='pass' and (row['state_id'],row['plan_path'],row['check_id']) in adverse:
-            item['reasons'].append('prior_failure')
+        prior = adverse.get((row['state_id'],row['plan_path'],row['check_id'],row['plan_sha256']),set())
+        item['reasons'].extend(sorted(reason for reason in prior
+                                      if row['status']!='fail' or reason!='prior_failure'))
         decision = s.get('dev_executions',{}).get(row['execution_id'],{}).get('inspection',{})
         if decision and row['state_id']==state['id'] and available:
             item['inspection'] = decision

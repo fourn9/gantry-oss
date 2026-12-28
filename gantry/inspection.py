@@ -6,7 +6,7 @@ can support a positive conclusion. A negative observation survives a missing lab
 from .model import Fault, require
 from .requirement_traceability import stale_refs
 
-INVALID = (Fault, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError, OSError)
+INVALID = (Fault, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError, OSError, AttributeError)
 
 
 def plans(context, manifest):
@@ -95,7 +95,7 @@ def decide(c, e, row, label, complete):
     return dict(declared=label, measured=numeric, verdict=verdict, reasons=reasons)
 
 
-def supports(s, e, c):
+def supports(service, s, e, c, *, plan_checked=False):
     """Bind to the actual submitted attempt, including pre-upgrade evaluations."""
     submission = c.get('submission', {})
     if not (e.get('valid') and submission.get('valid') and submission.get('execution_id')==e.get('id')
@@ -107,6 +107,30 @@ def supports(s, e, c):
         return True
     row = s.get('runner_measurements',{}).get(e.get('measurement_id'))
     if e.get('measurement_id') and not row:
+        return False
+    try:
+        if (c.get('input_state') and c['completion'].get('verdict_file') and
+                not c.get('inspection_target')):
+            # Older contracts could be evaluated from a label alone, even
+            # when a saved physical check already required a measurement.
+            c = dict(c)
+            pin(service,s,s['dev_states'][c['input_state']],c)
+        if not (row and plan_checked):
+            from .measurement_evidence import _EvidenceFiles
+            manifests = {}
+            def lookup(rev,path):
+                if rev not in manifests:
+                    manifests[rev] = service._dev_artifact(s,rev)['data']['files']
+                return manifests[rev].get(path)
+            files = _EvidenceFiles(service.store)
+            if row:
+                source = service._dev_artifact(s,row['source_snapshot'])['data']['files']
+                if files.check_row(None,row,source,lookup=lookup):
+                    return False
+            elif c['completion'].get('verdict_file') and files.check(
+                    lookup(e['output_snapshot'],c['completion']['verdict_file']),verify=True):
+                return False
+    except INVALID:
         return False
     label = e.get('inspection',{}).get('declared',e['engineering_verdict'])
     return decide(c,e,row,label,True)['verdict']=='pass'
@@ -127,7 +151,7 @@ def correction(service, s, actor, state, c, e, a, fx, new):
             and before['id'] in c['attempts'] and c['attempts'][-1]==e['id']
             and old['verdict']=='unknown' and before.get('engineering_verdict')=='unknown'
             and prior.get('status')!='fail' and e['engineering_verdict']=='pass'
-            and supports(s,e,c) and not service._external_blocks(s,c)
+            and supports(service,s,e,c) and not service._external_blocks(s,c)
             and session['generation']==e['generation'] and session['recipes'].get(e['recipe'])==e['recipe_hash']
             and e['policy_version']==session['version'] and not c.get('invalidated')
             and all(before.get(k)==e.get(k) for k in ('input_state','input_snapshot','recipe_hash','generation'))
@@ -170,7 +194,7 @@ def evaluations(service, s, actor, state, plan):
         if old['id'] in c.get('corrections',{}):
             item['corrected_by']=c['corrections'][old['id']]
             continue
-        if item['verdict']=='pass' and (not supports(s,e,c) or conflicts(s,c,e)):
+        if item['verdict']=='pass' and (not supports(service,s,e,c,plan_checked=True) or conflicts(s,c,e)):
             item['verdict']='unknown'
         if not e.get('valid') or not c.get('submission',{}).get('valid'):
             withheld = True
@@ -195,33 +219,41 @@ def evaluations(service, s, actor, state, plan):
     return items,active,'pass'
 
 
+def prior_reason(s,row,pending=None):
+    source = (pending if pending and row['contract_id']==pending['id']
+              else s['dev_contracts'][row['contract_id']])
+    previous = s['dev_executions'][row['execution_id']]
+    if row['status']=='fail' or previous['engineering_verdict']=='fail':
+        return 'prior_failure'
+    if (row['status']=='unknown' or row['capture_reasons'] or (
+            source['completion'].get('verdict_file') and previous['engineering_verdict']=='unknown')):
+        if row['execution_id'] not in source.get('resolved_attempts',{}):
+            return 'uncorrected_observation'
+
+
 def conflicts(s, c, execution):
     """An unresolved attempt still counts even if the next request has a new ID."""
     from .indexed import records_for
-    target = c.get('inspection_target')
+    target = c.get('inspection_target') or s.get('runner_measurements',{}).get(execution.get('measurement_id'))
     if not target:
         return []
     for row in records_for(s.get('runner_measurements',{}),'state_id',c['input_state']):
         if row['execution_id']==execution['id'] or any(
                 row.get(key)!=target[key] for key in ('plan_path','plan_sha256','check_id')):
             continue
-        source = c if row['contract_id']==c['id'] else s['dev_contracts'][row['contract_id']]
-        previous = s['dev_executions'][row['execution_id']]
-        if row['status']=='fail' or previous['engineering_verdict']=='fail':
-            return ['prior_failure']
-        if (row['status']=='unknown' or row['capture_reasons'] or (
-                source['completion'].get('verdict_file') and previous['engineering_verdict']=='unknown')):
-            if row['execution_id'] not in source.get('resolved_attempts',{}):
-                return ['uncorrected_observation']
+        reason = prior_reason(s,row,c)
+        if reason:
+            return [reason]
     return []
 
 
 def accessible(service,s,actor,e):
     try:
-        for key in ('input_snapshot','output_snapshot','logs_snapshot'):
-            if not e.get(key):
-                continue
-            source = service._dev_artifact(s,e[key])
+        refs = [e[key] for key in ('input_snapshot','output_snapshot','logs_snapshot') if e.get(key)]
+        if e.get('observation_step'):
+            refs.append(s['dev_steps'][e['observation_step']]['snapshot'])
+        for ref in refs:
+            source = service._dev_artifact(s,ref)
             service.zone_write(actor,source['zone'])
             entry = s['entries'][source['id']]
             service.zone_write(actor,entry['zone'])

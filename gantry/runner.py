@@ -267,7 +267,7 @@ def _run_locked(client, contract_id, recipes, root, interval):
     if j['phase'] in ('collecting','delivering'):
         started = time.monotonic_ns()
         _drain_outbox(client,root,j,journal)
-        if j.get('projected') and 'measurement' in j:
+        if j.get('projected'):
             output = runner_measurement.projected_output(root,j,fingerprint)
             gaps = []
         else:
@@ -290,8 +290,11 @@ def _run_locked(client, contract_id, recipes, root, interval):
                 'summary': ('External recipe was not launched' if any(x.startswith('not_launched:') for x in gaps+j['missing'])
                             else 'External recipe finished. Completion checked against fixed contract.'),
                 'hypothesis': j['contract']['hypothesis'], 'rationale': j['contract']['rationale']}
-        if 'measurement' in j:
-            args['measurement_capture'] = {k: j['measurement'][k] for k in ('plan_path', 'check_id')}
+        if 'measurement' in j or j.get('projected'):
+            # Cancellation may precede preparation. The projection is not a
+            # replacement for all files. Only keep the original input reference.
+            mapping = j.get('measurement') or j['recipe']['measurement']
+            args['measurement_capture'] = {k: mapping[k] for k in ('plan_path', 'check_id')}
             if j.get('projected'):
                 args['capture']['scope'] = 'measurement_projection'
         if j.get('report_retries'):

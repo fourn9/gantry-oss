@@ -46,3 +46,15 @@ class WorkTrace(unittest.TestCase):
         self.event(8,'finish',span_id=ident)
         with self.assertRaises(Fault):
             self.event(9,'finish',span_id=ident)
+
+    def test_child_cannot_precede_parent_or_be_left_open_after_its_parent(self):
+        root = self.event(11,phase='decide')
+        with self.assertRaises(Fault):
+            self.event(10,phase='consult',parent_id=root)
+        child = self.event(12,phase='consult',parent_id=root)
+        with self.assertRaises(Fault):
+            self.event(15,'finish',span_id=root)
+        self.event(16,'finish',span_id=child)
+        with self.assertRaises(Fault):
+            self.event(14,'finish',span_id=root)
+        self.event(17,'finish',span_id=root)
