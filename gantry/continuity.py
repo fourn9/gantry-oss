@@ -90,25 +90,15 @@ class ContinuityMixin:
     def _development_view(self, s, actor, state_id, con, *, preview):
         state = self._continuity_state(s, actor, state_id)
         manifest = self._manifest(s, state['snapshot'])
-        evaluations = []
-        for item in s.get('dev_evaluations', {}).values():
-            if item['session_id'] != state['session_id']: continue
-            e = s.get('dev_executions', {}).get(item['execution_id'], {})
-            c = s.get('dev_contracts', {}).get(e.get('contract_id'), {})
-            valid = bool(e.get('valid') and c.get('submission', {}).get('valid'))
-            try:
-                self._dev_artifact(s, e.get('output_snapshot'))
-            except Fault:
-                valid = False
-            evaluations.append({**item, 'applicable': item['state_id'] == state['id'] and valid})
-        applicable = [x for x in evaluations if x['applicable']]
+        from .indexed import entry_values
+        from .inspection import evaluations as evaluate_inspections
+        engineering = engineering_assess(state['context'], manifest)
+        plan = measurement_plan(self,s,actor,con,state,manifest,engineering)
+        evaluations, applicable, verification = evaluate_inspections(self,s,actor,state,plan)
         shares = [x for x in s.get('dev_shares', {}).values() if x['state_id'] == state['id']]
-        adoptions = [e for e in s['entries'].values() if e['type'] == 'design_document'
+        adoptions = [e for e in entry_values(s['entries'], 'design_document') if e['type'] == 'design_document'
                      and not e.get('retracted') and e['data'].get('development_state') == state['id']]
         restores = [r for r in s.get('dev_restores', {}).values() if r['state_id'] == state['id']]
-        verification = ('fail' if any(e['verdict'] == 'fail' for e in applicable) else
-                        'pass' if applicable and all(e['verdict'] == 'pass' for e in applicable) else
-                        'unknown' if applicable else 'unverified')
         diffs = []
         before = self._manifest(s, s['dev_states'][state['parents'][0]]['snapshot']) if state['parents'] else {}
         preview_budget = 262144
@@ -128,11 +118,10 @@ class ContinuityMixin:
                 except UnicodeDecodeError: pass
             if 'text' not in diff: diff['preview'] = 'binary_or_size_limit; restore saved files for inspection'
             diffs.append(diff)
-        engineering = engineering_assess(state['context'], manifest)
         return {**requirement_reviews(s, actor, con, state), **incident_report(s, state),
             'tool_inputs':self._tool_selection(s,state),
             'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
-            'diffs': diffs, 'measurement_plan': measurement_plan(self, s, actor, con, state, manifest, engineering),
+            'diffs': diffs, 'measurement_plan': plan,
             'engineering': engineering,
             'requirement_coverage': {**trace.assess(s, state['context'], engineering),
                                      **trace.work_links(s, state, con)},
@@ -319,6 +308,11 @@ class ContinuityMixin:
         evaluation = {**a, 'id': uid('evaluation'), 'session_id': state['session_id'],
             'input_snapshot': state['snapshot'], 'result_snapshot': e['output_snapshot'],
             'verdict': e['engineering_verdict'], 'at': self.clock(), 'actor': actor['id']}
+        from . import inspection
+        if evaluation['verdict']=='pass' and not inspection.supports(s,e,c):
+            evaluation['verdict']='unknown'
+        if 'corrects' in a or 'correction_reason' in a:
+            inspection.correction(self,s,actor,state,self._dev_get(s,'dev_contracts',c['id']),e,a,fx,evaluation)
         return self._dev_save(s, fx, 'dev_evaluations', evaluation)
 
     def cmd_record_state_restore(self, s, actor, a, fx, n, con):

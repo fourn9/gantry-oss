@@ -91,8 +91,10 @@ def _observation(service, row, e, c, config, manifests):
     raw_report = _saved_json(service, after, report, 1024**2)
     result = evaluate(check, raw_report, row['inputs'])
     _check(result['status'] in {'pass','fail'}, 'report_inputs_or_measurements_invalid')
-    comparisons = [{'criterion':item['criterion'],'observation':{k:item['observation'][k] for k in ('value','unit')},
+    comparisons = [{'criterion':item['criterion'],'observation':{k:item['observation'][k] for k in ('value','unit')} if item['observation'] else None,
                     'status':item['status']} for item in result['comparisons']]
+    if result['reasons']:
+        row['capture_reasons'].append('missing_metrics')
     details = {k:check[k] for k in ('evaluator','environment','conditions')}
     _check(len(canonical([comparisons, details, result['limitations']]).encode()) <= MAX_ROW_BYTES // 2,
            'measurement_details_too_large')
@@ -119,7 +121,8 @@ def record_measurement(service, s, actor, fx, con, e, c, session, pointer):
     # An omitted capture on a later run of the same measured recipe must shadow
     # earlier success. The stored recipe digest identifies its approved mapping.
     prior = recorded_measurement_recipe(con, e['session_id'], e['recipe_hash'])
-    if not pointer and not prior: return
+    target = c.get('inspection_target')
+    if not pointer and not prior and not target: return
     identity = dict.fromkeys(('plan_path','check_id','plan_sha256'))
     config = None
     evidence_error = None
@@ -137,6 +140,9 @@ def record_measurement(service, s, actor, fx, con, e, c, session, pointer):
         _check(pointer == {k:identity[k] for k in ('plan_path','check_id')}, 'measurement_capture_missing_or_mismatched')
     except (Fault, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError, OSError) as exc:
         evidence_error = exc.code if isinstance(exc,Fault) else 'measurement_file_invalid'
+    if target and (not identity['check_id'] or any(target[k]!=identity[k] for k in identity)):
+        identity = {k:target[k] for k in identity}
+        evidence_error = 'measurement_capture_missing_or_mismatched'
     if not identity['check_id'] and not prior: return  # No authenticated mapping to a check.
     state = s['dev_states'][e['input_state']]
     row = {'id':'measurement_'+e['id'], 'state_id':state['id'],'source_state_id':state['id'],
@@ -163,6 +169,7 @@ def record_measurement(service, s, actor, fx, con, e, c, session, pointer):
                    requirement_refs=[], capture_reasons=['measurement_details_too_large'])
     service._dev_save(s, fx, 'runner_measurements', row)
     e['measurement_id'] = row['id']
+    return row
 
 
 def _artifact_access(service, actor, con, revision):
@@ -414,6 +421,7 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
         if row['check_id']:
             known[row['recipe_hash']] = {k:row[k] for k in ('plan_path','check_id','plan_sha256')}
     grouped = {}
+    adverse = set()
     for row, available in candidates:
         identity = known.get(row['recipe_hash'])
         # A hidden row's own trusted identity may be used to suppress an old
@@ -424,9 +432,17 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
                 continue
             row = {**row, **identity}
         versions = grouped.setdefault((row['plan_path'],row['check_id']), {})
+        if available and row['status']=='fail':
+            adverse.add((row['state_id'],row['plan_path'],row['check_id']))
         versions.setdefault(row['state_id'], (row, available))  # newest completion on that state
     seen = set()
-    required_in_plans = set()
+    from . import inspection
+    try:
+        inventory = inspection.inventory(service,state,manifest)
+        required_in_plans = {key for key, check in inventory.items() if check.get('required',True)}
+    except inspection.INVALID:
+        result['partial'] = True
+        required_in_plans = set()
     target_plans = {}
     target_plan_errors = {}
     budget = 0
@@ -459,6 +475,13 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
         if not target_available:
             item['reasons'].append('target_artifact_unavailable')
         seen.add((row['plan_path'], row['check_id']))
+        if row['status']=='pass' and (row['state_id'],row['plan_path'],row['check_id']) in adverse:
+            item['reasons'].append('prior_failure')
+        decision = s.get('dev_executions',{}).get(row['execution_id'],{}).get('inspection',{})
+        if decision and row['state_id']==state['id'] and available:
+            item['inspection'] = decision
+        if decision.get('verdict')=='unknown' or 'conflicting_verdict' in decision.get('reasons',[]):
+            item['reasons'].extend(decision['reasons'])
         if len(newest_states) > 1: item['reasons'].append('conflicting_ancestor_measurements')
         if result['partial'] and row['state_id'] != state['id']:
             item['reasons'].append('measurement_history_partial')
@@ -491,7 +514,11 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
     declared = [c['id'] for c in engineering['checks'] if c['required']]
     for ref in state['context'].get('requirement_refs', []):
         declared.extend(s['revisions'][ref['revision_id']]['data'].get('verification_checks', []))
-    scoped_missing = sorted(required_in_plans - seen)
+    result['required'] = [dict(plan_path=path,check_id=cid) for path,cid in sorted(required_in_plans)]
+    result['required'].extend(dict(plan_path=None,check_id=cid) for cid in sorted(set(declared))
+                              if not any(name==cid for _,name in required_in_plans))
+    scoped_missing = sorted((path,cid) for path,cid in required_in_plans - seen
+                            if cid in declared or path in target_plans or path in state['context'].get('measurement_plans', []))
     identified = {check_id for _, check_id in seen | required_in_plans}
     missing = scoped_missing + [(None, cid) for cid in dict.fromkeys(declared) if cid not in identified]
     for plan_path, check_id in missing:

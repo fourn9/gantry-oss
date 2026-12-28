@@ -97,6 +97,7 @@ def evaluate(check, report, hashes):
         if report.get(key)!=value:reasons.append(key+'_mismatch')
     if not isinstance(report.get('limitations'),list) or not all(isinstance(v,str) for v in report.get('limitations',[])):
         reasons.append('limitations_not_declared')
+    bound = not reasons
     measurements=report.get('measurements',{})
     for c in criteria:
         m=measurements.get(c['metric']) if isinstance(measurements,dict) else None
@@ -104,7 +105,9 @@ def evaluate(check, report, hashes):
         passed=valid and ('min' not in c or m['value']>=c['min']) and ('max' not in c or m['value']<=c['max'])
         if not valid:reasons.append('missing_or_invalid_measurement:'+c['metric'])
         rows.append({'criterion':c,'observation':m if valid else None,'status':'pass' if passed else 'fail' if valid else 'unknown'})
-    status='unknown' if reasons else 'fail' if any(r['status']=='fail' for r in rows) else 'pass'
+    # A missing metric cannot cancel an observed violation. Do not attribute a
+    # number to an unbound procedure, environment or set of inputs.
+    status='fail' if bound and any(r['status']=='fail' for r in rows) else 'unknown' if reasons else 'pass'
     return {'status':status,'reasons':reasons,'comparisons':rows,'inputs':expected,
             'conditions':check['conditions'],'evaluator':check['evaluator'],'environment':check['environment'],
             'limitations':report.get('limitations',[]),

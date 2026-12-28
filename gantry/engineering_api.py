@@ -140,6 +140,8 @@ class EngineeringMixin:
                         completion=dict(description=request['acceptance'],require_exit_zero=True,
                                         required_files=[output],verdict_file=output),
                         dependencies=[],hypothesis=request['acceptance'],rationale=request['rationale'])
+        if request.get("measurement"):
+            contract["completion"]["measurement"] = request["measurement"]
         if process_id:
             contract['process_change_id'] = process_id
         else:

@@ -1,4 +1,5 @@
 """Shared JSON contracts for direct engineering and embedded applications."""
+from .development_contracts import MEASUREMENT
 from .contracts import CONTRACTS, register, ENGINEERING_BASIS, ENGINEERING_PURPOSE
 from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE, fields, items
 from .candidate_guard import BASIS, EDITS
@@ -22,7 +23,7 @@ register('request_saved_engineering_check', DRAFT, DRAFT,
          'Ask the independent Runner to check this saved change head using its exact get_engineering_work basis. No edits.')
 register('get_engineering_check_result', {'contract_id': ID, 'if_result_basis': BASIS}, ['contract_id'],
          'Read the exact proposed, pending, failed, invalid, stale or completed draft check with its evidence. Submission remains separate.')
-register('request_engineering_check', {**CHECK,'engineering_basis':ENGINEERING_BASIS}, CHECK,
+register('request_engineering_check', {**CHECK,'engineering_basis':ENGINEERING_BASIS,'measurement':MEASUREMENT}, CHECK,
          'Propose a delegated check on an exact active state with a new verdict output. Does not launch a process.')
 register('project_events', {**PROJECT, **PAGE}, PROJECT,
          'Read committed project changes in ledger order. Persist the cursor only after consumption.')

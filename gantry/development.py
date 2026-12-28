@@ -8,6 +8,7 @@ import json
 import re
 from .model import Fault, require, uid, digest
 from .incident import investigated_source
+from . import inspection
 
 POLICY_FIELDS = ('mode', 'actors', 'write_scope', 'recipes', 'max_executions', 'timeout_seconds', 'max_parallel')
 ACTIVE = {'running', 'cancelling'}
@@ -235,6 +236,7 @@ class DevelopmentMixin:
             c['requirement_refs'] = selected_refs(s, state['context'], a.get('requirement_refs'))
             c.update(input_state=state['id'], evidence=a['evidence'], alternatives=a.get('alternatives', []),
                      selection_reason=a.get('selection_reason', c['rationale']))
+            inspection.pin(self,s,state,c)
         require(c['expected_outputs'] and c['completion']['required_files'], 'invalid_input', 'At least one required output is needed')
         self._dev_artifact(s, c['input_snapshot'])
         require(c['input_snapshot'] == (state['snapshot'] if review or draft else d['snapshot']) and m['generation'] == d['generation'], 'stale_basis', 'Mentor input is stale')
@@ -267,6 +269,15 @@ class DevelopmentMixin:
         if self._tool_blocked(s,basis):
             reasons.append('tool_inputs_changed')
         return reasons
+
+    def _dependency_current(self, s, actor, contract, session):
+        submission = contract.get('submission', {})
+        e = s.get('dev_executions',{}).get(submission.get('execution_id'), {})
+        return (contract.get('status')=='done' and contract.get('generation')==session['generation']
+                and session['recipes'].get(contract.get('recipe'))==contract.get('recipe_hash')
+                and submission.get('condition_met') and inspection.supports(s,e,contract)
+                and inspection.accessible(self,s,actor,e) and not inspection.conflicts(s,contract,e)
+                and not self._external_blocks(s,contract))
 
     def _dev_reasons(self, s, actor, d, c):
         from .requirement_traceability import stale_refs
@@ -304,7 +315,7 @@ class DevelopmentMixin:
             other = s.get('dev_contracts', {}).get(dep, {})
             if other.get('status') != 'done' or other.get('generation') != d['generation']:
                 reasons.append('dependency_pending')
-            elif stale_refs(s, other.get('requirement_refs', [])):
+            elif not self._dependency_current(s, actor, other, d):
                 reasons.append('dependency_invalidated')
             elif other.get('submission'):
                 try: self._dev_artifact(s, other['submission']['snapshot'])
@@ -409,8 +420,7 @@ class DevelopmentMixin:
                 valid = False; reasons.append('capture_incomplete')
             for dep in c['dependencies']:
                 upstream = s.get('dev_contracts', {}).get(dep, {})
-                if (upstream.get('status') != 'done' or not upstream.get('submission', {}).get('valid')
-                        or stale_refs(s, upstream.get('requirement_refs', []))):
+                if not self._dependency_current(s, actor, upstream, d):
                     valid = False; reasons.append('dependency_invalidated')
             complete = c['completion']
             ok = (not complete['require_exit_zero'] or a['exit_code'] == 0)
@@ -423,21 +433,37 @@ class DevelopmentMixin:
                     measured = json.loads(raw)
                     verdict = measured.get('verdict', 'unknown')
                     require(verdict in {'pass', 'fail', 'unknown'}, 'invalid_input', 'Invalid engineering verdict')
-                    ok = ok and verdict == 'pass'
+                    if verdict_file in before and verdict_file not in changed:
+                        verdict = 'unknown'
                 except (KeyError, ValueError, TypeError, AttributeError, Fault):
                     ok = False; verdict = 'unknown'; reasons.append('verdict_missing_or_invalid')
             if a['execution_status'] != 'completed': ok = False
-            c['status'] = 'done' if ok and valid else 'blocked'; c['version'] += 1
-            c['submission'] = {'execution_id': e['id'], 'snapshot': a['output_snapshot'], 'valid': valid,
-                               'condition_met': bool(ok and valid), 'engineering_verdict': verdict}
-            self._dev_save(s, effects, 'dev_contracts', c)
         e.update(status=a['execution_status'], output_snapshot=a['output_snapshot'], exit_code=a['exit_code'],
                  capture=a['capture'], unverified=a['unverified'], summary=a['summary'], hypothesis=a['hypothesis'],
                  rationale=a['rationale'], finished_at=self.clock(), changed_paths=changed, valid=valid,
                  engineering_verdict=verdict, reasons=reasons, logs_snapshot=a.get('logs_snapshot'))
-        if e['origin'] == 'delegated' and e.get('input_state'):
-            from .measurement_evidence import record_measurement
-            record_measurement(self, s, actor, effects, con, e, c, d, a.get('measurement_capture'))
+        if e['origin'] == 'delegated':
+            row = None
+            if e.get('input_state'):
+                from .measurement_evidence import record_measurement
+                row = record_measurement(self,s,actor,effects,con,e,c,d,a.get('measurement_capture'))
+            if verdict_file or row or c.get('inspection_target') or a.get('measurement_capture'):
+                result = inspection.decide(c,e,row,verdict,ok)
+                e['inspection'] = result
+                verdict = e['engineering_verdict'] = result['verdict']
+                ok = ok and verdict=='pass'
+                for previous in c['attempts'][:-1]:
+                    if s['dev_executions'][previous].get('engineering_verdict')=='fail':
+                        ok = False
+                        result['reasons'].append('prior_failure')
+                        break
+            blockers = inspection.conflicts(s,c,e) if ok and valid else []
+            ok = ok and not blockers
+            c['status'] = 'done' if ok and valid else 'blocked'
+            c['version'] += 1
+            c['submission'] = {'execution_id':e['id'],'snapshot':e['output_snapshot'],'valid':valid,
+                               'condition_met':bool(ok and valid),'engineering_verdict':verdict,'blockers':blockers}
+            self._dev_save(s,effects,'dev_contracts',c)
         self._dev_save(s, effects, 'dev_executions', e)
         self._milestone(s, effects, notices, d, 'failure' if a['exit_code'] != 0 or reasons or verdict == 'fail' or (e['origin'] == 'delegated' and c['status'] == 'blocked') else 'submission',
                         a['summary'], [e['id'], a['output_snapshot']])

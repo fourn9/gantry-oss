@@ -22,7 +22,9 @@ def _confirmed(row, proof):
     if 'subject_binding_changed' not in changes and row.get('target_subject') == proof['subject']:
         matched.extend(('unit', 'assembly', 'configuration'))
     if 'check_definition_changed' not in changes:
-        matched.extend(('conditions', 'criterion', 'procedure', 'requirement'))
+        matched.extend(('conditions', 'criterion', 'procedure'))
+        if row.get('requirement_refs') and not row.get('requirement_changes'):
+            matched.append('requirement')
         if 'input_changed' not in changes:
             matched.append('direct_inputs')
         if ('observed_dependency_changed' not in changes and
@@ -32,7 +34,7 @@ def _confirmed(row, proof):
 
 
 def measurement(row, purpose):
-    item = _pick(row, 'check_id plan_path decision source_state_id execution_id status')
+    item = _pick(row, 'check_id plan_path decision source_state_id execution_id status inspection')
     item['reasons'] = row['decision_reasons']
     item['changes'] = row['changes']
     if row.get('report_sha256'):
@@ -68,6 +70,9 @@ def _broken(item):
 
 
 def outcome(items, partial):
+    if not partial and any(i.get('inspection',{}).get('verdict')=='fail' or 'prior_failure' in i['decision_reasons']
+           for i in items):
+        return 'failed_check'
     if partial or not items:
         return 'hold'
     if any(_broken(i) for i in items):

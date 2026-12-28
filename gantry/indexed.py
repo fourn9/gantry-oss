@@ -25,6 +25,19 @@ class Records(MutableMapping):
     def __deepcopy__(self, memo): return {k: copy.deepcopy(self[k], memo) for k in self}
 
 
+def records_for(records, field, value):
+    # Same transaction-local overlay as entry_values. Limit SQL to an indexed key.
+    if field not in {'state_id','session_id','subject_id'}:
+        raise ValueError('Unsupported record index')
+    if isinstance(records, Records):
+        keys = {r[0] for r in records.con.execute(
+            f'SELECT id FROM records WHERE collection=? AND {field}=?',(records.table,value))}
+        items = (records[k] for k in sorted(keys | records.cache.keys()))
+    else:
+        items = records.values()
+    yield from (obj for obj in items if obj.get(field)==value)
+
+
 def entry_values(entries, entry_type):
     """Read only matching entries, including transaction-local replacements."""
     if not isinstance(entries, Records):
