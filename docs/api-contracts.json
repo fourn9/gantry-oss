@@ -1317,6 +1317,14 @@
             "environment": {
               "type": "object"
             },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
             "open_questions": {
               "items": {
                 "minLength": 1,
@@ -1456,6 +1464,14 @@
             },
             "environment": {
               "type": "object"
+            },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
             },
             "open_questions": {
               "items": {
@@ -5755,6 +5771,42 @@
           "minLength": 1,
           "type": "string"
         },
+        "timing_ms": {
+          "additionalProperties": false,
+          "properties": {
+            "acquire": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "deliver": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "inspect": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "recoveries": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "register": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "report": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "unverified": {
           "items": {
             "minLength": 1,
@@ -6146,6 +6198,42 @@
       "required": [
         "submission_id"
       ],
+      "type": "object"
+    }
+  },
+  "get_change_trace": {
+    "description": "Read recorded intervals and observation references for exactly one change or one state.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "change_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [],
       "type": "object"
     }
   },
@@ -7176,6 +7264,14 @@
             "environment": {
               "type": "object"
             },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
             "open_questions": {
               "items": {
                 "minLength": 1,
@@ -7973,6 +8069,26 @@
                 "description": {
                   "minLength": 1,
                   "type": "string"
+                },
+                "measurement": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "check_id": {
+                      "maxLength": 160,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "plan_path": {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "plan_path",
+                    "check_id"
+                  ],
+                  "type": "object"
                 },
                 "require_exit_zero": {
                   "type": "boolean"
@@ -9976,6 +10092,26 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "measurement": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "check_id": {
+                      "maxLength": 160,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "plan_path": {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "plan_path",
+                    "check_id"
+                  ],
+                  "type": "object"
+                },
                 "require_exit_zero": {
                   "type": "boolean"
                 },
@@ -10989,7 +11125,8 @@
             "tool",
             "diagnosis",
             "failure",
-            "checkpoint"
+            "checkpoint",
+            "measurement"
           ]
         },
         "rationale": {
@@ -11276,6 +11413,14 @@
         "basis": {
           "type": "object"
         },
+        "correction_reason": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "corrects": {
+          "minLength": 1,
+          "type": "string"
+        },
         "execution_id": {
           "minLength": 1,
           "type": "string"
@@ -11388,6 +11533,68 @@
         "geometry",
         "checks",
         "coverage"
+      ],
+      "type": "object"
+    }
+  },
+  "record_work_phase": {
+    "description": "Start a phase with optional parent or use its span_id to pause, resume, finish or abort.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "start",
+            "resume",
+            "pause",
+            "finish",
+            "abort"
+          ]
+        },
+        "basis": {
+          "type": "object"
+        },
+        "change_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "parent_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "edit",
+            "decide",
+            "consult",
+            "acquire",
+            "inspect",
+            "report",
+            "handoff",
+            "wait",
+            "recover"
+          ]
+        },
+        "span_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_id",
+        "change_id",
+        "action"
       ],
       "type": "object"
     }
@@ -12061,6 +12268,26 @@
           "type": "object"
         },
         "intent": {
+          "type": "object"
+        },
+        "measurement": {
+          "additionalProperties": false,
+          "properties": {
+            "check_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            "plan_path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_path",
+            "check_id"
+          ],
           "type": "object"
         },
         "rationale": {
@@ -13995,6 +14222,14 @@
             "environment": {
               "type": "object"
             },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
             "open_questions": {
               "items": {
                 "minLength": 1,
@@ -14861,6 +15096,14 @@
             },
             "environment": {
               "type": "object"
+            },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
             },
             "open_questions": {
               "items": {

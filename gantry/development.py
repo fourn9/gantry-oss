@@ -149,6 +149,8 @@ class DevelopmentMixin:
             if e['status']=='running' and e['origin']=='delegated':
                 if e['generation'] != d['generation']:
                     reasons.append('stale_basis')
+                if self.clock()>e['deadline']:
+                    reasons.append('deadline_exceeded')
                 if e['policy_version'] != d['version']:
                     reasons.append('cancelled_or_revoked')
             e['continuation_allowed'] = e['status']=='running' and not reasons
@@ -383,6 +385,14 @@ class DevelopmentMixin:
         if a.get('snapshot'): self._dev_artifact(s, a['snapshot'])
         step = {**copy.deepcopy(a), 'id': uid('step'), 'session_id': e['session_id'],
                 'attempt_id': e['attempt_id'], 'actor': actor['id'], 'recorded_at': self.clock()}
+        if a['kind']=='measurement':
+            from . import observation
+            require(a.get('snapshot') and e.get('input_state') and e['origin']=='delegated',
+                    'invalid_input','A measured execution and observed result are required')
+            step['observation'] = observation.bind(self,s,actor,e,a['snapshot'])
+            step['state_id'] = e['input_state']
+            e['observation_step'] = step['id']
+            self._dev_save(s,effects,'dev_executions',e)
         return self._dev_save(s, effects, 'dev_steps', step)
 
     def cmd_finish_execution(self, s, actor, a, effects, notices, con):
@@ -442,6 +452,8 @@ class DevelopmentMixin:
                  capture=a['capture'], unverified=a['unverified'], summary=a['summary'], hypothesis=a['hypothesis'],
                  rationale=a['rationale'], finished_at=self.clock(), changed_paths=changed, valid=valid,
                  engineering_verdict=verdict, reasons=reasons, logs_snapshot=a.get('logs_snapshot'))
+        if 'timing_ms' in a:
+            e['timing_ms'] = a['timing_ms']
         if e['origin'] == 'delegated':
             row = None
             if e.get('input_state'):

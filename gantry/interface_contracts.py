@@ -41,3 +41,10 @@ register('compose_tool_inputs', INPUTS, INPUTS,
          'Compose saved project sources under distinct directories. Choose latest-import checking or pinned history.')
 register('get_tool_inputs', {**PROJECT,'snapshot':ID}, [*PROJECT,'snapshot'],
          'Inspect the original source selection and compare it with the latest revisions imported here.')
+
+from .work_trace import PHASES, STATUS
+register('record_work_phase', {'change_id':ID,'state_id':ID,'action':{'enum':list(STATUS)},
+         'phase':{'enum':list(PHASES)},'span_id':ID,'parent_id':ID},['state_id','change_id','action'],
+         'Start a phase with optional parent or use its span_id to pause, resume, finish or abort.')
+register('get_change_trace', {'state_id':ID,'change_id':ID,'limit':PAGE['limit'],'offset':PAGE['after']},[],
+         'Read recorded intervals and observation references for exactly one change or one state.')

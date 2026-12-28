@@ -51,7 +51,7 @@ def identifier(value):
 TABLES = ("entries", "revisions", "proposals", "designs", "works", "publications",
           "subscriptions", "reservations", "principals")
 DEVELOPMENT_TABLES = ("dev_sessions", "dev_contracts", "dev_executions", "dev_milestones", "dev_steps")
-DEVELOPMENT_TABLES += ("dev_states", "dev_changes", "dev_shares", "dev_evaluations", "dev_restores", "dev_reflections")
+DEVELOPMENT_TABLES += ("dev_states", "dev_work_spans", "dev_changes", "dev_shares", "dev_evaluations", "dev_restores", "dev_reflections")
 DEVELOPMENT_TABLES += ("product_projects", "product_integrations", "product_signals", "product_uploads",
                        "product_sessions", "product_notes", "product_workers")
 DEVELOPMENT_TABLES += ("automation_policies", "analysis_runs", "signal_assessments")

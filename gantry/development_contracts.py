@@ -41,12 +41,15 @@ register('start_execution', {'contract_id': S, 'version': I}, ['contract_id', 'v
 register('observe_execution', {**REF, 'input_snapshot': S, 'tool': S, 'conditions': O,
     'hypothesis': S, 'rationale': S, 'capture': CAPTURE},
     ['session_id', 'input_snapshot', 'tool', 'conditions', 'hypothesis', 'rationale', 'capture'])
-register('record_execution_step', {'execution_id': S, 'kind': {'enum': ['edit', 'tool', 'diagnosis', 'failure', 'checkpoint']},
+register('record_execution_step', {'execution_id': S, 'kind': {'enum': ['edit', 'tool', 'diagnosis', 'failure', 'checkpoint', 'measurement']},
     'summary': S, 'snapshot': S, 'capture': CAPTURE, 'hypothesis': S, 'rationale': S},
     ['execution_id', 'kind', 'summary', 'capture', 'hypothesis', 'rationale'])
 register('finish_execution', {'execution_id': S, 'output_snapshot': S, 'exit_code': {'type': 'integer'},
     'capture': CAPTURE, 'unverified': A, 'summary': S, 'hypothesis': S, 'rationale': S,
     'execution_status': {'enum': ['completed', 'failed', 'cancelled']}, 'logs_snapshot': S,
+    'timing_ms': {'type':'object', 'additionalProperties':False, 'properties':{
+        k:{'type':'integer','minimum':0,'maximum':2**53-1} for k in
+        ('acquire','inspect','report','register','deliver','recoveries')}},
     'measurement_capture': {'type': 'object', 'properties': {
         'plan_path': {'type':'string','minLength':1,'maxLength':512},
         'check_id': {'type':'string','minLength':1,'maxLength':160}},

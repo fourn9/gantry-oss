@@ -111,15 +111,23 @@ def collect(root, journal):
         check = next(c for c in plan['checks'] if isinstance(c, dict) and c.get('id') == record['check_id'])
         evaluation = evaluate(check, output, record['inputs'])
         require(evaluation['status'] in ('pass', 'fail'), 'measurement_unknown', ', '.join(evaluation['reasons']))
-        workspace = root/'workspace'
-        target = workspace/report
-        require(not any(p.is_symlink() for p in (target, *target.parents) if p.is_relative_to(workspace)),
-                'scope_denied', 'Report path traverses a symlink')
-        value = _hash(raw)
-        previous = _hash(read(workspace, report)) if target.exists() else 'absent'
-        if previous != value:
-            require(previous == journal['previous_report_hash'], 'stale_basis', 'Report destination changed')
-            write_evidence_file(target, raw)
-        record['report_sha256'] = value
+        record['report_sha256'] = _hash(raw)
+        return raw
     except (Fault, OSError, ValueError, OverflowError, RecursionError) as exc:
         record['problems'].append(_problem(exc))
+
+
+def publish(root,journal,raw):
+    from .observation import sync
+    record = journal['measurement']
+    report = record['report_path']
+    workspace = root/'workspace'
+    target = workspace/report
+    require(not any(p.is_symlink() for p in (target, *target.parents) if p.is_relative_to(workspace)),
+            'scope_denied', 'Report path traverses a symlink')
+    value = _hash(raw)
+    previous = _hash(read(workspace, report)) if target.exists() else 'absent'
+    if previous != value:
+        require(previous == journal['previous_report_hash'], 'stale_basis', 'Report destination changed')
+        write_evidence_file(target, raw)
+        sync(target.parent)

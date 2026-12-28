@@ -148,3 +148,11 @@ class EngineeringMixin:
             contract['engineering_check'] = True
         return self._propose_development_contract(s,actor,dict(session_id=session['id'],milestone_id=milestone['id'],
                    input_state=state['id'],evidence=evidence,contract=contract),fx,n,con,draft=draft)
+
+    def cmd_record_work_phase(self,s,actor,a,fx,n,con):
+        from .work_trace import record
+        return record(self,s,actor,a,fx)
+
+    def cmd_get_change_trace(self,s,actor,a,fx,n,con):
+        from .work_trace import view
+        return view(self,s,actor,a)

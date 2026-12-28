@@ -40,7 +40,7 @@ def _unknown_binding(value):
         '', 'unknown', 'unverified', 'unspecified', 'not captured', 'not recorded'}
 
 
-def _observation(service, row, e, c, config, manifests):
+def _observation(service, row, e, c, config, manifests, *, checkpoint=False):
     before, after, logs = manifests
     _check(row['plan_path'] in before and before[row['plan_path']]['hash'] == config['plan_sha256'],
            'plan_changed_or_missing')
@@ -65,7 +65,7 @@ def _observation(service, row, e, c, config, manifests):
         scoped = scoped_measurement_plan(plan, check)
         _check(scoped is not None and cap['check_plan_sha256'] == digest(scoped), 'measurement_scope_mismatch')
         row['check_plan_sha256'] = cap['check_plan_sha256']
-    if e['status'] != 'completed' or not e['valid'] or e['exit_code'] != 0:
+    if not checkpoint and (e['status'] != 'completed' or not e['valid'] or e['exit_code'] != 0):
         # Only transport the recognized reason code from customer-local logs.
         # Messages may include absolute paths, source fragments or credentials.
         for problem in cap.get('problems', []):
@@ -74,13 +74,14 @@ def _observation(service, row, e, c, config, manifests):
                         'input_missing','plan_changed','measurement_unknown','scope_denied','acquisition_limit'}:
                 row['capture_reasons'].append(code)
         _check(False, 'execution_not_valid_or_completed')
-    _check(not e['reasons'], 'execution_evidence_incomplete')
-    _check(all(p in after for p in c['completion']['required_files']), 'required_output_missing')
+    if not checkpoint:
+        _check(not e['reasons'], 'execution_evidence_incomplete')
+        _check(all(p in after for p in c['completion']['required_files']), 'required_output_missing')
     terminal = _saved_json(service, logs, 'receipt.json', 65536)
     _check(cap.get('version') == 1 and cap.get('execution_id') == e['id'] and
            isinstance(cap.get('job_id'), str) and cap['job_id'] and cap['job_id'] == terminal.get('job_id')
            and terminal.get('phase') == 'finished' and terminal.get('reason') == 'completed' and
-           type(terminal.get('exit_code')) is int and terminal['exit_code'] == e['exit_code'],
+           type(terminal.get('exit_code')) is int and terminal['exit_code'] == 0,
            'terminal_receipt_mismatch')
     _check(cap.get('problems') == [] and cap.get('inputs') == row['inputs'] and
            cap.get('runtime_files') == config['runtime_files'] and
@@ -161,6 +162,17 @@ def record_measurement(service, s, actor, fx, con, e, c, session, pointer):
             _check(state['session_id'] == e['session_id'] and state['snapshot'] == e['input_snapshot'],
                    'source_state_mismatch')
             _observation(service, row, e, c, config, manifests)
+            if e.get('observation_step'):
+                step = s['dev_steps'][e['observation_step']]
+                frozen = service._dev_artifact(s,step['snapshot'])
+                service.zone_write(actor,frozen['zone'])
+                raw = frozen['data']['files']
+                _check(step['execution_id']==e['id'] and step['observation']['report_sha256']==row['report_sha256']
+                       and all(raw[k]['hash']==manifests[2][k]['hash'] for k in
+                               ('measurement.json','receipt.json','recipe.json')),
+                       'observation_changed_before_delivery')
+                row['observation_step'] = step['id']
+                row['observation_snapshot'] = step['snapshot']
         except (Fault, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError, OSError) as exc:
             row['capture_reasons'].append(exc.code if isinstance(exc,Fault) else 'measurement_file_invalid')
     if len(canonical(row).encode()) > MAX_ROW_BYTES:
@@ -226,7 +238,7 @@ def _ancestor_sets(states):
 def _artifacts_available(service, actor, con, row):
     # Check all three access boundaries even if an earlier artifact is missing.
     available = [_artifact_access(service, actor, con, row[key])
-                 for key in ('source_snapshot','output_snapshot','logs_snapshot')]
+                 for key in ('source_snapshot','output_snapshot','logs_snapshot','observation_snapshot') if key in row]
     return all(available)
 
 
@@ -283,6 +295,8 @@ class _EvidenceFiles:
     def check_row(self, con, row, target_manifest):
         scoped = bool(row.get('scope_evidence'))
         files = [(row['source_snapshot'],row['plan_path'],scoped), (row['logs_snapshot'],'recipe.json',scoped)]
+        if row.get('observation_snapshot'):
+            files.append((row['observation_snapshot'],'observation.bin',True))
         files.extend((row['source_snapshot'],path,scoped) for path in row['inputs'])
         files.append((row['output_snapshot'],row['report_path'],True))
         files.extend((row['logs_snapshot'],path,True) for path in ('measurement.json','receipt.json'))

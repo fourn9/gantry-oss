@@ -16,7 +16,7 @@ import threading
 import subprocess
 import time
 from .adapters import capture_saved_files, restore_files
-from . import runner_measurement
+from . import runner_measurement, observation
 from .physical_evidence import validate_measurement_recipe
 from .model import Fault, canonical, digest, require, uid
 
@@ -27,6 +27,7 @@ def persist(path, data):
     with open(tmp, 'w') as f:
         os.chmod(tmp, 0o600); f.write(canonical(data)); f.flush(); os.fsync(f.fileno())
     os.replace(tmp, path)
+    observation.sync(path.parent)
 
 
 def capture_tree(client, root, key, zone='root'):
@@ -190,6 +191,7 @@ def _run_locked(client, contract_id, recipes, root, interval):
     supervisor = None
     workspace = root / 'workspace'
     if j['phase'] == 'preparing':
+        acquired = time.monotonic_ns()
         if not workspace.exists(): restore_files(client, j['execution']['input_snapshot'], workspace, cache_dir=root.parent.parent/'.gantry-cache')
         # Check server cancellation/deadline before launching anything.
         current = client.call('development_state', {'session_id': j['execution']['session_id']})
@@ -200,6 +202,7 @@ def _run_locked(client, contract_id, recipes, root, interval):
         if launch and 'measurement' in j['recipe']:
             manifest = client.call('restore_artifact', {'revision_id': e['input_snapshot'], 'metadata_only': True})
             runner_measurement.prepare(root, j, manifest['manifest']['files'])
+        j['timing_ms'] = {'acquire':(time.monotonic_ns()-acquired)//10**6}
         if not launch or j.get('measurement', {}).get('problems'):
             for name in ('stdout.log', 'stderr.log'):
                 (root/name).touch()
@@ -226,7 +229,10 @@ def _run_locked(client, contract_id, recipes, root, interval):
             if supervisor is not None and (root/'receipt.json').exists() and json.loads((root/'receipt.json').read_text())['phase']=='finished': supervisor.wait(timeout=3)
     if j['phase'] == 'collecting':
         if 'measurement' in j and not j.get('measurement_collected'):
-            runner_measurement.collect(root, j)
+            raw = runner_measurement.collect(root, j)
+            if raw is not None:
+                observation.save(root,raw)
+                j['phase'] = 'registering'
             persist(root/'measurement.json', j['measurement'])
             if j['measurement']['problems']:
                 if j['execution_status'] == 'completed':
@@ -234,6 +240,25 @@ def _run_locked(client, contract_id, recipes, root, interval):
                 j['missing'].extend(j['measurement']['problems'])
             j['measurement_collected'] = True
             persist(journal, j)
+    if j['phase']=='registering':
+        started = time.monotonic_ns()
+        j.update(observation=observation.register(client,root,j),phase='publishing')
+        j.setdefault('timing_ms',{})['register'] = (time.monotonic_ns()-started)//10**6
+        persist(journal,j)
+    if j['phase']=='publishing':
+        started = time.monotonic_ns()
+        try:
+            runner_measurement.publish(root,j,observation.recover(client,root,j))
+        except (OSError,Fault):
+            j['timing_ms']['recoveries'] = j['timing_ms'].get('recoveries',0)+1
+            persist(journal,j)
+            raise
+        finally:
+            j['timing_ms']['report'] = j['timing_ms'].get('report',0)+(time.monotonic_ns()-started)//10**6
+        j['phase']='delivering'
+        persist(journal,j)
+    if j['phase'] in ('collecting','delivering'):
+        started = time.monotonic_ns()
         _drain_outbox(client,root,j,journal)
         snap, gaps = capture_tree(client, workspace, j['execution']['id'] + ':final', j['zone'])
         logfiles = {'recipe.json': base64.b64encode(canonical(j['recipe']).encode()).decode()}
@@ -255,6 +280,7 @@ def _run_locked(client, contract_id, recipes, root, interval):
                 'hypothesis': j['contract']['hypothesis'], 'rationale': j['contract']['rationale']}
         if 'measurement' in j:
             args['measurement_capture'] = {k: j['measurement'][k] for k in ('plan_path', 'check_id')}
+        args['timing_ms'] = dict(j.get('timing_ms',{}),deliver=(time.monotonic_ns()-started)//10**6)
         j.update(phase='submitting', finish_args=args); persist(journal, j)
     result = client.call('finish_execution', j['finish_args'], j['execution']['id'] + ':finish')
     j.update(phase='done', result=result); persist(journal, j)
@@ -321,6 +347,8 @@ def _follow_job(client,root,j,journal,interval):
         require(receipt['job_id']==j['job_id'],'integrity_error','Supervisor receipt identity mismatch')
         if receipt['phase']=='finished':
             reason=receipt['reason']; code=receipt['exit_code']
+            if 'started_at' in receipt and receipt.get('finished_at',-1)>=receipt['started_at']:
+                j.setdefault('timing_ms',{})['inspect']=round(1000*(receipt['finished_at']-receipt['started_at']))
             j.update(phase='collecting',exit_code=code,
                 execution_status='completed' if reason=='completed' and code==0 else 'cancelled' if reason=='cancelled' else 'failed')
             if reason not in {'completed','cancelled'}: j['missing'].append('process_stopped:'+reason)
