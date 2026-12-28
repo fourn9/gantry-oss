@@ -2,13 +2,18 @@
 from .development import in_scope
 from .model import canonical, require
 from .production_records import safe_payload
+from . import engineering_brief
 
 
 def brief(plan):
     """Avoid returning full manifests and opaque dataset rows to every agent."""
     rows = plan.get('items', [])
     items = [{k:row[k] for k in ('check_id','plan_path','applicability','reasons','source_state_id',
-                                 'execution_id','status','action') if k in row} for row in rows[:30]]
+                                 'execution_id','status','action','decision','decision_reasons') if k in row}
+             for row in rows[:30]]
+    for item in items:
+        if item.get('decision')=='hold':
+            item['action'] = 'Resolve missing or conflicting evidence before deciding.'
     return {'items':items, 'partial':bool(plan.get('partial') or len(rows)>len(items))}
 
 
@@ -44,7 +49,32 @@ def bounded_context(fields):
 
 
 class EngineeringMixin:
+    def cmd_get_engineering_work(self, s, actor, a, fx, n, con):
+        from .engineering_candidate import view
+        from .candidate_guard import changed
+        return changed(view(self, s, actor, a['state_id'], con), a)
+
+    def cmd_prepare_engineering_candidate(self, s, actor, a, fx, n, con):
+        from .engineering_candidate import propose
+        return propose(self, s, actor, a, fx, n, con, saved=False)
+
+    def cmd_request_saved_engineering_check(self, s, actor, a, fx, n, con):
+        from .engineering_candidate import propose
+        return propose(self, s, actor, a, fx, n, con, saved=True)
+
+    def cmd_get_engineering_check_result(self, s, actor, a, fx, n, con):
+        from .engineering_candidate import continuation
+        return continuation(self, s, actor, a, con)
+
+    def cmd_search_engineering_knowledge(self, s, actor, a, fx, n, con):
+        from .engineering_knowledge import search
+        return search(self,s,actor,a,con)
+
     def cmd_get_engineering_context(self, s, actor, a, fx, n, con):
+        require('progress_path' not in a or (a.get('purpose') == 'plan' and not a.get('with_cursor')
+                and 'since' not in a), 'invalid_input', 'Use a full plan read for conditional work')
+        require('purpose' in a or not ('since' in a or 'with_cursor' in a),
+                'invalid_input','Delta reads require an explicit purpose')
         detail = self._development_view(s,actor,a['state_id'],con,preview=False)
         state = detail['state']
         d = self._dev_session(s,actor,state['session_id'])
@@ -55,6 +85,17 @@ class EngineeringMixin:
             parent = s['dev_states'][state['parents'][0]]
             if parent['session_id']==d['id']:
                 base = parent['id']
+        if a.get('purpose'):
+            report = self.cmd_get_design_assessment(s,actor,
+                {'baseline_state_id':base or state['id'],'state_id':state['id']}, [],[],con)
+            result = engineering_brief.build(self,s,actor,detail,d,report,a['purpose'])
+            if 'progress_path' in a:
+                from .engineering_progress import project
+                result['work_progress'] = project(self, s, actor, detail, con, a['progress_path'])
+            if a.get('with_cursor') or 'since' in a:
+                from .engineering_delta import refresh
+                return refresh(self,s,actor,d,result,a.get('since'))
+            return result
         assessment = None
         if base:
             report = self.cmd_get_design_assessment(s, actor, {'baseline_state_id':base,'state_id':state['id']}, [],[],con)
@@ -84,9 +125,10 @@ class EngineeringMixin:
         d = self._dev_session(s,actor,state['session_id'])
         require(d.get('active_state')==state['id'] and d['recipes'].get(a['recipe'])==a['recipe_hash'],
                 'stale_basis','Refresh the active state and delegated recipe')
+        engineering_brief.recheck(self,s,actor,a,state['id'],con,{'plan','verify'})
         return self._request_verdict(s,actor,d,state,a,a['verdict_file'],fx,n,con)
 
-    def _request_verdict(self, s, actor, session, state, request, output, fx, n, con, *, process_id=None):
+    def _request_verdict(self, s, actor, session, state, request, output, fx, n, con, *, process_id=None, draft=None):
         require(not self._tool_blocked(s,state),'stale_basis','Refresh tool inputs')
         self._dev_paths([output])
         require(output not in self._manifest(s,state['snapshot']) and in_scope(output,session['write_scope']),
@@ -103,4 +145,4 @@ class EngineeringMixin:
         else:
             contract['engineering_check'] = True
         return self._propose_development_contract(s,actor,dict(session_id=session['id'],milestone_id=milestone['id'],
-                   input_state=state['id'],evidence=evidence,contract=contract),fx,n,con)
+                   input_state=state['id'],evidence=evidence,contract=contract),fx,n,con,draft=draft)

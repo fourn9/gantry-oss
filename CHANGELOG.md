@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- [Inspect evidence for a specific version](docs/ENGINEERING_BRIEF.md) and see why a measurement can be reused, needs another run or lacks enough information. Request only changes on a follow-up read.
+- [Plan and check Crew work](docs/CREW_PROGRESS.md) against the same saved candidate across handoffs. Required review and verification still apply.
+- [Check a draft from an external agent](docs/EXTERNAL_AGENT_PROGRESS.md) through project MCP, the CLI or the Engineering API. Owners opt in to bounded edits and approved checks. A local command exit does not verify, share or adopt a design.
+
 ## v3.6.0 — Source completion events
 
 - Receive finalized Fusion exports and ROS 2 MCAP segments from enrolled producers. Capture only the selected artifact, pin its origin and hash, and retry held events using the existing workspace transport. See the [setup and runtime limits](docs/SAVED-SOURCE-EVENTS.md).

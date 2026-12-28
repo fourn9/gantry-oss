@@ -1,5 +1,5 @@
 """Additive v1.0 development-state contracts; existing execution APIs remain valid."""
-from .contracts import register, S, I, O, A
+from .contracts import register, S, I, O, A, ENGINEERING_BASIS
 from .development_contracts import CAPTURE
 from .requirement_traceability import REFS
 
@@ -23,7 +23,7 @@ register('checkpoint_change', {'change_id': S, 'version': I, 'snapshot': S,
     'summary': S, 'rationale': S, 'unfinished': A, 'work_status': WORK,
     'capture': CAPTURE, 'context': CONTEXT, 'work_ids': A, 'engineering_review': S},
     ['change_id', 'version', 'snapshot', 'summary', 'rationale', 'unfinished', 'work_status', 'capture'])
-register('share_change', {'change_id': S, 'version': I}, ['change_id', 'version'])
+register('share_change', {'change_id': S, 'version': I, 'engineering_basis':ENGINEERING_BASIS}, ['change_id', 'version'])
 register('integrate_changes', {'state_id': S, 'changes': {'type': 'array', 'minItems': 1,
     'items': {'type': 'object', 'properties': {'id': S, 'version': I}, 'required': ['id', 'version'],
     'additionalProperties': False}}, 'summary': S}, ['state_id', 'changes', 'summary'])

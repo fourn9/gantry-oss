@@ -204,6 +204,8 @@ work automatically. Mentor remains a separate optional service.
 
 ### Prepare verification with a customer tool
 
+For an opt-in Worker that can checkpoint selected edits and request a measurement on the exact candidate, see [scoped work assistance](CREW_PROGRESS.md). Enable the manager and verifier independently. The plan digest must refer to an owner-reviewed, sandboxed, repeatable check. The verifier still reviews the measurements and the manager still decides whether to submit.
+
 After configuring a sandboxed tool named `bench`, add the following entries to
 its runtime template. The first entry binds the command to a saved plan.
 The second is an optional, separately reviewed policy for stopped inference

@@ -24,6 +24,7 @@ ASSIGNMENT = {'type': 'object', 'properties': TASK, 'required': list(TASK), 'add
 # Optional branch label; the task/state IDs remain authoritative identities.
 TASK['candidate_id'] = S
 TASK['submission_checks'] = bot_submission.SUBMISSION_CHECKS
+TASK['request_measurement'] = FLAG
 TASK['input_policy'] = {'enum':['order_only','use_output']}
 TASK['requirement_refs'] = REFS
 TASK['issue_ids'] = {**A, 'maxItems': 40}
@@ -65,11 +66,11 @@ register('get_bot_project list_bot_tasks', {'session_id': S, **PAGE}, ['session_
 register('get_bot_task', {'task_id': S}, ['task_id'])
 register('get_bot_requirements', {'task_id': S, **PAGE}, ['task_id'])
 register('claim_bot_task', {'task_id': S, 'version': I, 'runtime_fence': S}, ['task_id', 'version', 'runtime_fence'])
-register('check_bot_task', {'task_id': S, 'fence': S, 'before_action': FLAG}, ['task_id', 'fence'])
+register('check_bot_task', {'task_id': S, 'fence': S, 'before_action': FLAG, 'before_measurement': FLAG}, ['task_id', 'fence'])
 register('checkpoint_bot_task', {'task_id': S, 'fence': S, 'snapshot': S, 'summary': S,
     'rationale': S, 'unfinished': A, 'capture': CAPTURE, 'context': CONTEXT},
     ['task_id', 'fence', 'snapshot', 'summary', 'rationale', 'unfinished', 'capture'])
-register('finish_bot_task', {'task_id': S, 'fence': S, 'report': {
+register('finish_bot_task', {'task_id': S, 'fence': S, 'dispatch_only': FLAG, 'report': {
     'type': 'object', 'properties': REPORT, 'required': REPORT_REQUIRED, 'additionalProperties': False}},
     ['task_id', 'fence', 'report'])
 register('hold_bot_task', {'task_id': S, 'fence': S, 'reason': S}, ['task_id', 'fence', 'reason'])
@@ -233,6 +234,8 @@ class BotDevelopmentMixin:
         task['requirement_refs'] = selected_refs(s, state['context'], a.get('requirement_refs'))
         bot_submission.check_assignment(s, b, task)
         bot_submission.freeze(self, s, state, task)
+        if task.get('request_measurement'):
+            task['measurement_request'] = bot_submission.measurement_request(self, s, task)
         self._issue_assignment(s, actor, task, fx)
         self._dev_save(s, fx, 'bot_tasks', task)
         n.append({'type': 'bot_assignment', 'target': d['id'], 'session_id': d['id'], 'task_id': task['id'], 'zones': [d['zone']]})
@@ -380,8 +383,10 @@ class BotDevelopmentMixin:
 
     def cmd_check_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con)
-        if a.get('before_action'):
+        if a.get('before_action') or a.get('before_measurement'):
             self._learning_guard(s, actor, task, con)
+        if a.get('before_measurement'):
+            bot_submission.recheck_measurement(self, s, task, con)
         return {'allowed': True, 'task_id': task['id'], 'attempt': task['attempt']}
 
     def cmd_checkpoint_bot_task(self, s, actor, a, fx, n, con):
@@ -513,6 +518,10 @@ class BotDevelopmentMixin:
     def cmd_finish_bot_task(self, s, actor, a, fx, n, con):
         task = self._bd_checked(s, actor, a, con); self.allowed(actor, 'record')
         report = copy.deepcopy(a['report'])
+        dispatch = a.get('dispatch_only', False)
+        if dispatch:
+            from .crew_progress import check_dispatch
+            check_dispatch(report)
         b = self._bd_binding(s, task['session_id'], task['bot_id'])
         if report['status'] in ('completed', 'waiting') or report['assignments'] or report['integrate_changes']:
             self._learning_guard(s, actor, task, con)
@@ -567,6 +576,8 @@ class BotDevelopmentMixin:
         task['reports'][-1]['design_assessment'] = self.cmd_get_design_assessment(s, actor, {
             'baseline_state_id': task['state_id'], 'state_id': task.get('output_state', task['state_id'])}, fx, n, con)
         task['reports'][-1]['design_assessment']['task_requirement_refs'] = copy.deepcopy(task.get('requirement_refs', []))
+        if dispatch:
+            task['reports'][-1]['dispatch_only'] = True
         task.update(status=report['status'], version=task['version'] + 1); task.pop('fence', None)
         self._dev_save(s, fx, 'bot_tasks', task)
         team = {'session_id': task['session_id'], 'version': s['bot_projects'][task['session_id']]['version']}
@@ -576,12 +587,14 @@ class BotDevelopmentMixin:
         memory = self._save_bot_memory(s, fx, team, actor, dict(session_id=task['session_id'], role=b['role'],
             state_id=state_id, visibility='role', observation=report['summary'], applicability='Recheck this task, state and acceptance before reuse.',
             limitations=report['unverified'], evidence=[task['id'], state_id], **capture,
-            assessment='inconclusive', source='bot_development', job_id=task['id']))
+            assessment='inconclusive', source='measurement_dispatch' if dispatch else 'bot_development',
+            job_id=task['id']))
         org = s['organizations'][s['persistent_bots'][task['bot_id']]['organization_id']]
-        if org.get('share_reflections'):
+        if not dispatch and org.get('share_reflections'):
             self._bd_share_memory(s, actor, org, memory, fx)
         self._working_report(s, actor, task, fx)
-        self._learning_enqueue(s, actor, task, fx)
+        if not dispatch:
+            self._learning_enqueue(s, actor, task, fx)
         self._bd_wake_parent(s, task, fx, n, con)
         if task['status'] in TERMINAL: self._crew_return_response(s, task, fx, n)
         self._studio_return_bot_report(s, actor, task, fx, n, con)

@@ -187,12 +187,16 @@ def reflect(client, item, infer, root):
     return saved['result']
 
 
-def drain_reflections(client, bot_id, infer, root, *, task_ids=None):
+def drain_reflections(client, bot_id, infer, root, *, task_ids=None, delay_seconds=0):
     results = []; cursor = None
     while True:
         page = client.call('list_bot_reflections', {'bot_id': bot_id, **({'after': cursor} if cursor else {})})
         from .bot_reflection_recovery import attempt_reflection
         for item in page['items']:
+            # Only defer speculative learning. The actual result and report
+            # are already committed, visible to the manager and shared.
+            if item.get('review_wait_ms', delay_seconds * 1000) < delay_seconds * 1000:
+                continue
             if task_ids is None or item['task_id'] in task_ids:
                 results.append(attempt_reflection(client, item, infer, root))
         cursor = page['next_cursor']

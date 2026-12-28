@@ -1,5 +1,5 @@
 """Explicit submission/review contracts, additive to development changes."""
-from .contracts import register, S, I, A
+from .contracts import register, S, I, A, ENGINEERING_BASIS
 from .requirement_traceability import REFS
 
 def obj(fields, required=None):
@@ -15,7 +15,7 @@ MEMBER = obj({'principal_id': S, 'role': S, 'parent_role': S,
 register('configure_review_team', {'session_id': S, 'version': {'type': 'integer', 'minimum': 0},
     'coordinator': S, 'required_roles': A, 'members': {'type': 'array', 'minItems': 1, 'maxItems': 32, 'items': MEMBER}},
     ['session_id', 'version', 'coordinator', 'required_roles', 'members'])
-register('submit_change_review', {'change_id': S, 'version': I, 'question': S,
+register('submit_change_review', {'change_id': S, 'version': I, 'question': S, 'engineering_basis':ENGINEERING_BASIS,
     'stage': {'enum': ['concept', 'preliminary', 'detailed', 'integration']},
     'acceptance': A, 'required_roles': A},
     ['change_id', 'version', 'question', 'stage', 'acceptance', 'required_roles'])

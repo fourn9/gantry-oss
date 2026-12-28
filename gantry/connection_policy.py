@@ -105,7 +105,12 @@ def validate_plan(plan):
         require(covered(name, plan['paths']) and isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value),
                 'invalid_input', 'Invalid approved manifest')
     delegation = plan['delegation']
-    require(set(delegation) == {'goal', 'done', 'constraints', 'hold', 'max_reviews', 'max_tests', 'max_branches', 'mentor'},
+    require(isinstance(delegation, dict), 'invalid_input', 'Delegation must be an object')
+    if 'progress_path' in delegation:
+        path = safe_path(delegation['progress_path'])
+        require(plan['mode'] == 'work-capable' and path in plan['files'] and not covered(path, plan['write_paths']),
+                'scope_denied', 'Pin a readable, non-editable planning document')
+    require(set(delegation) - {'progress_path'} == {'goal', 'done', 'constraints', 'hold', 'max_reviews', 'max_tests', 'max_branches', 'mentor'},
             'invalid_input', 'A complete delegation contract is required')
     require(isinstance(delegation['goal'], str) and delegation['goal'].strip() and
             all(isinstance(delegation[k], list) and delegation[k] and all(isinstance(v, str) and v for v in delegation[k])

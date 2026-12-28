@@ -97,6 +97,8 @@ class ChangeReviewMixin:
         roles = {m['role'] for m in team['members'] if m['side'] == 'gantry'}
         require(set(a['required_roles']) <= roles and a['acceptance'], 'invalid_input', 'Review conditions or roles invalid')
         self._continuity_state(s, actor, change['head'])
+        from .engineering_brief import recheck
+        basis = recheck(self,s,actor,a,change['head'],con,{'handoff'})
         required = set(a['required_roles']) | set(team['required_roles'])
         parents = {m['role']: m.get('parent_role') for m in team['members']}
         for role in list(required):
@@ -109,6 +111,7 @@ class ChangeReviewMixin:
             dependency_hashes=copy.deepcopy(change['dependency_hashes']),
             required_roles=sorted(required - {team['coordinator']}), status='pending', specialists={},
             created_at=self.clock(), created_seq=s['seq'] + 1)
+        if basis: r['engineering_basis'] = basis
         self._dev_save(s, fx, 'change_reviews', r)
         self._dev_save(s, fx, 'review_heads', dict(id=change['id'], session_id=change['session_id'], submission_id=r['id']))
         self._enqueue_review_jobs(s, fx, r)

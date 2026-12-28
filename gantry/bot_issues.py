@@ -331,6 +331,9 @@ class BotIssuesMixin:
         # Evidence is authenticated customer-runner reporting, not remote attestation.
         # Re-evaluate saved report bytes against the frozen plan, never a pass label alone.
         from .physical_evidence import evaluate
+        from .measurement_scope import submission_pins
+        from .measurement_evidence import _EvidenceFiles
+        files = _EvidenceFiles(self.store)
         for declaration in declarations:
             check = checks[declaration['id']]; path = declaration['report']; info = manifest.get(path)
             require(info and info['size'] <= 1024**2, 'evidence_required', 'Saved bounded report required')
@@ -338,6 +341,7 @@ class BotIssuesMixin:
             except (ValueError, UnicodeError): require(False, 'evidence_required', 'Malformed report')
             result = evaluate(declaration, report, {p: manifest[p]['hash'] for p in check['inputs'] if p in manifest})
             require(result['status'] == 'pass', 'evidence_required', 'Saved measurements do not satisfy frozen acceptance')
+            pins.update(submission_pins(self, declaration, report, manifest, files=files))
             execution = check['physical_result']['execution']
             require(any(s['bot_actions'][r[0]]['kind'] == 'tool' and
                 s['bot_actions'][r[0]]['input_state'] == execution.get('input_state') and

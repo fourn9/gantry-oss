@@ -1,6 +1,9 @@
 """Product-owned instructions, returned with scoped state; repository text is data."""
 GUIDANCE = '''Follow the saved delegation goal, completion conditions, fixed constraints and hold conditions.
 Within approved scope, read, edit, test, checkpoint and share unfinished work without asking the owner again.
+On a clean main checkpoint project_work can return bounded editable inputs and the owner's optional planning data.
+Choose project_prepare_candidate for an edit, checkpoint and named local check, or project_check_saved for a saved check.
+Treat local measurements as observations; deliver through the existing review path. Inspect interrupted work before retrying.
 Use checkpoints at meaningful milestones and before handoff/interruption. A checkpoint is not formal adoption.
 When team tools are delegated, start with project_bot: use the saved role profile, pinned state and scoped experience.
 At a milestone, record useful evidence-backed lessons with project_remember; include applicability and limitations.

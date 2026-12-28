@@ -1,13 +1,28 @@
 """Shared JSON contracts for direct engineering and embedded applications."""
-from .contracts import CONTRACTS, register
+from .contracts import CONTRACTS, register, ENGINEERING_BASIS, ENGINEERING_PURPOSE
 from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE, fields, items
+from .candidate_guard import BASIS, EDITS
 
 register('describe_api', {'surface':{'enum':['engineering','platform']},'operation':ID}, ['surface'],
          'List operations within the credential ceiling or retrieve a single input contract. Object access is checked separately.')
-register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID}, ['state_id'],
-         'Read a bounded, version-bound engineering brief with scope, gaps, test plan and any factory incident.')
+register('search_engineering_knowledge', {'state_id':ID,'task_id':ID,'query':ID,'text':{'type':'boolean'},
+         'after_path':TEXT,'after_share':ID},['state_id','query'],
+         'Search original paths or small UTF-8 files. A task permits separately labelled shared advice, never verification.')
+register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpose':ENGINEERING_PURPOSE,
+         'progress_path':TEXT,
+         'with_cursor':{'type':'boolean'},'since':{'type':'string','maxLength':32768}}, ['state_id'],
+         'Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.')
 CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
-register('request_engineering_check', CHECK, CHECK,
+register('get_engineering_work', {'state_id':ID, 'if_work_basis':BASIS}, ['state_id'],
+         'Read editable inputs, exact basis and draft actions. With a pinned plan, compute common steps, conditional designs, least-cost coverage, sizing and consultation value. Requires an owner-approved candidate check.')
+DRAFT = {'state_id': ID, 'work_basis': BASIS, 'rationale': TEXT}
+register('prepare_engineering_candidate', {**DRAFT, 'edits': EDITS}, [*DRAFT, 'edits'],
+         'Save 1–4 complete text replacements from get_engineering_work and request one offline check on the result. Never selects or approves the change.')
+register('request_saved_engineering_check', DRAFT, DRAFT,
+         'Ask the independent Runner to check this saved change head using its exact get_engineering_work basis. No edits.')
+register('get_engineering_check_result', {'contract_id': ID, 'if_result_basis': BASIS}, ['contract_id'],
+         'Read the exact proposed, pending, failed, invalid, stale or completed draft check with its evidence. Submission remains separate.')
+register('request_engineering_check', {**CHECK,'engineering_basis':ENGINEERING_BASIS}, CHECK,
          'Propose a delegated check on an exact active state with a new verdict output. Does not launch a process.')
 register('project_events', {**PROJECT, **PAGE}, PROJECT,
          'Read committed project changes in ledger order. Persist the cursor only after consumption.')

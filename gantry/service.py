@@ -56,11 +56,15 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
              "outcomes", "operations", "restore_artifact", "read_artifact_chunk", "verify", "work", "context", "events", "export", "identity", "review_context", "development_state", "mentor_context", "check_execution"}
 
     def __init__(self, directory, clock=None):
+        from .engineering_index import ImpactCache, ComponentIndex
+        self._component_index = ComponentIndex()
+        self._impact_index = ImpactCache()
         self.store = Store(directory)
         self.clock = clock or (lambda: time.time_ns() // 1000000)
 
     READS |= {'get_validation_plan', 'get_evidence_view', 'query_evidence', 'read_artifact_batch', 'list_artifact_files'}
     READS.add('workspace_members')
+    READS |= {'get_engineering_work', 'get_engineering_check_result'}
     READS |= {'get_crew_setup', 'list_crew_setups', 'get_crew_setup_control'}
     READS |= {'studio_library','studio_related','studio_context','studio_overview', 'studio_work', 'studio_inbox', 'studio_team', 'list_bot_handoffs', 'get_onboarding', 'list_onboardings'}
     READS |= {'get_development_state', 'list_development_states', 'get_design_assessment'}
@@ -79,7 +83,7 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
     READS |= {'get_production_policy', 'get_station_work', 'get_production_unit', 'production_timeline'}
     READS |= {'get_unit_investigation','find_production_units','preview_unit_rework','get_unit_action'}
     READS.add('get_process_change')
-    READS |= {'get_production_observation','describe_api','get_engineering_context','project_events','get_tool_revision',
+    READS |= {'get_production_observation','describe_api','get_engineering_context','search_engineering_knowledge','project_events','get_tool_revision',
               'get_tool_inputs','list_station_requests'}
     READS |= {'connection_context', 'inspect_connection', 'connection_review'}
     READS |= {'get_team_proposal', 'get_bot_context', 'list_bot_memories', 'list_team_messages', 'connection_team_read'}

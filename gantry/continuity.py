@@ -11,7 +11,7 @@ from .incident import incident_report
 from .measurement_evidence import measurement_plan
 from . import requirement_traceability as trace
 from .development import in_scope
-from .model import require, uid, digest, identifier, Fault
+from .model import require, uid, identifier, Fault
 
 
 class ContinuityMixin:
@@ -60,12 +60,8 @@ class ContinuityMixin:
             # Keep server-proven provenance outside the customer's free-form environment.
             state['incident'] = copy.deepcopy(incident)
         # Component versions are immutable content combinations, including deletions.
-        state['components'] = {node['id']: {'version': digest({p: info['hash'] for p, info in manifest.items()
-            if in_scope(p, node['paths'])}), 'files': [p for p in sorted(manifest) if in_scope(p, node['paths'])],
-            'storage': ('bytes_saved' if any(in_scope(p, node['paths']) for p in manifest) else
-                        'external_reference_only' if node.get('external_uri') else
-                        'structure_only' if not node['paths'] else 'not_acquired'),
-            'editable': node['editable']} for node in hierarchy}
+        parent = s['dev_states'][parents[0]] if parents else None
+        state['components'] = self._component_index.build(d['id'],state['id'],hierarchy,manifest,parent)
         self._dev_save(s, effects, 'dev_states', state)
         self._milestone(s, effects, notices, d, 'checkpoint', summary, [state['id'], snapshot])
         return state
@@ -213,8 +209,11 @@ class ContinuityMixin:
     def cmd_share_change(self, s, actor, a, fx, n, con):
         change = self._change(s, actor, a); self.allowed(actor, 'record')
         require(change['checkpoints'], 'invalid_state', 'Checkpoint before sharing')
+        from .engineering_brief import recheck
+        basis = recheck(self,s,actor,a,change['head'],con,{'handoff'})
         receipt = dict(id=uid('share'), session_id=change['session_id'], state_id=change['head'],
             change_id=change['id'], change_version=change['version'], actor=actor['id'], at=self.clock())
+        if basis: receipt['engineering_basis'] = basis
         self._dev_save(s, fx, 'dev_shares', receipt)
         change.update(sharing='shared', version=change['version']+1)
         self._dev_save(s, fx, 'dev_changes', change)

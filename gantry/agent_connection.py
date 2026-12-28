@@ -73,6 +73,6 @@ PROFILES['developer'].add('request_process_regression')
 PROFILES['read-only'].update(PRODUCTION_READS)
 for _profile in ('developer','bot'):
     PROFILES[_profile].update(PRODUCTION_READS | PRODUCTION_WRITES)
-    PROFILES[_profile].update({'get_engineering_context','get_production_observation','get_tool_revision'})
+    PROFILES[_profile].update({'get_engineering_context','search_engineering_knowledge','get_production_observation','get_tool_revision'})
 PROFILES['engineering'] = set(ENGINEERING)
 PROFILES['platform'] = set(APP)

@@ -28,6 +28,8 @@ flowchart LR
 
 ### Connect an engineering agent or build a custom application
 
+[Check a draft from a local project or Engineering API client](docs/EXTERNAL_AGENT_PROGRESS.md).
+
 The [Engineering and Platform APIs](docs/PRODUCTION_APIS.md) share one ledger. An engineering agent can inspect the versions behind a change and request a check. Your application can connect its own tools, inspection stations and test runners. In Studio, **Production** follows individual units from assembly through investigation, reinspection and process changes.
 
 Try the [local production example](examples/production_loop.py) from this checkout with `PYTHONPATH=. python3 examples/production_loop.py --studio`. It uses synthetic reports and a local software regression. No device, model account or cloud credential is needed.
@@ -141,6 +143,7 @@ Gantry preserves original captured data. It does not infer complete cross-tool d
 | I want to… | Read |
 | --- | --- |
 | Connect an agent and review a change | [Agent setup](docs/AGENTS.md) |
+| Plan work under uncertainty and send a candidate for independent verification | [Engineering planning and Crew handoffs](docs/CREW_PROGRESS.md) |
 | Investigate a production failure or embed Gantry | [Engineering and Platform APIs](docs/PRODUCTION_APIS.md) |
 | Import, share or restore a project | [Guided onboarding](docs/GUIDED_ONBOARDING.md) · [Connected workspaces](docs/CONNECTED_WORKSPACE.md) |
 | Link requirements, changes and checks | [Requirement traceability](docs/REQUIREMENT_TRACEABILITY.md) · [Design change loop](docs/DESIGN_CHANGE_LOOP.md) |

@@ -28,6 +28,16 @@ def handoff_index(source):
         'formal_adoption':False,
         'meaning':'Navigation only, not new evidence or permission. Read referenced reports before relying on omitted details. '
                   'Completed child work does not mean verified or adopted. Recheck current versions at execution.'}
+    plan = source['development'].get('measurement_plan', {})
+    rows = plan.get('items',[])
+    if rows or plan.get('partial'):
+        from .engineering_brief import measurement, outcome
+        current = (plan.get('target_state_id') == result['current_state_id']
+                   and all('decision' in r and 'decision_reasons' in r for r in rows))
+        values = [measurement(r,'handoff') for r in rows] if current else []
+        info = page(values,'/development/measurement_plan/items',budget=6000,original=rows)
+        info['partial'] = bool(not current or plan.get('partial') or info['omitted'])
+        result.update(measurements=info,measurement_outcome=outcome(rows,info['partial']))
     if source.get('handoff') and source['task'].get('handoff_from'):
         transfer = source['handoff']
         notes = page(transfer.get('unfinished', []), '/handoff/unfinished')

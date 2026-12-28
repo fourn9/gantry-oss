@@ -12,11 +12,12 @@ INSPECTION = commands("""
     find_production_units get_unit_investigation preview_unit_rework get_unit_action get_process_change
 """)
 ENGINEERING = COMMON | ARTIFACTS | INSPECTION | commands("""
-    get_engineering_context get_development_state list_development_states get_design_assessment
+    get_engineering_context search_engineering_knowledge get_development_state list_development_states get_design_assessment
     session_details project_details get_signal get_tool_revision get_tool_inputs get_validation_plan get_evidence_view
     query_evidence extract_json_evidence begin_change checkpoint_change share_change integrate_changes
     submit_change_review get_change_review list_change_reviews respond_to_change_review record_state_restore
-    request_engineering_check check_execution propose_unit_action request_unit_checks
+    request_engineering_check get_engineering_work check_execution propose_unit_action request_unit_checks
+    prepare_engineering_candidate request_saved_engineering_check get_engineering_check_result
     propose_process_change request_process_regression studio_comment studio_inbox studio_acknowledge
 """)
 # An embedded application never receives delegated execution or administrative

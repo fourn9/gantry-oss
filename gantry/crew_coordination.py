@@ -6,7 +6,7 @@ from .bot_development import PAGE, FLAG
 from .model import require, uid
 
 REF = {'task_id': S, 'fence': S}
-register('refresh_bot_task', REF, list(REF))
+register('refresh_bot_task', {**REF, 'progress_path': {**S, 'maxLength': 2000}}, list(REF))
 register('stop_bot_task', {**REF, 'include_descendants': FLAG, 'target_task_id': S, 'version': I, 'reason': S}, [*REF, 'target_task_id', 'version', 'reason'])
 register('get_bot_records', {'task_id': S, 'kind': {'enum': ['actions', 'decisions', 'learning_uses']},
     'through_seq': {'type':'integer', 'minimum':0, 'maximum':9223372036854775807}, **PAGE}, ['task_id', 'kind'])
@@ -115,6 +115,9 @@ class CrewCoordinationMixin:
         self._dev_save(s, fx, 'bot_tasks', task)
         from .bot_learning_basis import plan_staleness
         result = self.cmd_get_bot_task(s, actor, {'task_id': task['id']}, fx, n, con)
+        if 'progress_path' in a:
+            from .engineering_progress import project
+            result['work_progress'] = project(self, s, actor, result['development'], con, a['progress_path'])
         if task.get('submission_checks'):
             from .bot_submission import review
             result['submission_review'] = review(self, s, task, result['children'], con)

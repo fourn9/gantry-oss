@@ -22,6 +22,9 @@ def validate_command(command):
 
 def validate_runtime(config):
     recovery = policy(config)
+    if 'work_assist' in config:
+        from .crew_progress import validate_policy
+        validate_policy(config)
     tools = config.get('local_tools', {})
     mapping = config.get('tool_evidence', {})
     require(isinstance(tools, dict) and isinstance(mapping, dict)

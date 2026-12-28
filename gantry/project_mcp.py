@@ -8,6 +8,7 @@ from .model import Fault, canonical, require
 from .project_connect import Project
 from .review_contracts import REVIEW_OUTPUT
 from .bots import MEMORY, PAGE
+from .candidate_guard import BASIS, INPUTS, EDITS
 
 
 def schema(properties, required=()):
@@ -22,6 +23,20 @@ TOOLS = {
     'project_test': ('test', schema({'command': S, 'request_id': S}, ['command', 'request_id']), 'Run one named approved command in an isolated scratch copy; no network or hardware.'),
     'project_checkpoint': ('checkpoint', schema({'expected_state': S, 'summary': S, 'rationale': S, 'unfinished': A, 'request_id': S},
         ['expected_state', 'summary', 'rationale', 'unfinished', 'request_id']), 'Save approved files and continuation context. Does not adopt or verify a design.')}
+
+_CHECK = {'paths': INPUTS, 'work_basis': BASIS, 'rationale': {**S, 'maxLength': 2048},
+          'command': S, 'request_id': S}
+TOOLS.update({
+    'project_work': ('work', schema({'paths': INPUTS, 'if_work_basis': BASIS}, ['paths']),
+        'Read 1–4 editable paths from the clean main checkpoint. For a pinned plan, compute common steps, '
+        'conditional designs, least-cost variant coverage, sizing and consultation value. Includes checks '
+        'and work_basis. Use the same paths when acting.'),
+    'project_prepare_candidate': ('prepare-candidate', schema({**_CHECK, 'edits': EDITS}, [*_CHECK, 'edits']),
+        'Apply selected complete UTF-8 replacements against project_work, save a draft and run one '
+        'named local check. No adoption or independent review. Reuse request_id on retry.'),
+    'project_check_saved': ('check-saved', schema(_CHECK, _CHECK),
+        'Check the exact clean main checkpoint from project_work without editing. '
+        'Returns local evidence only. Reuse request_id on retry.')})
 
 for action in ('read', 'edit', 'test', 'checkpoint'):
     TOOLS['project_'+action][1]['properties']['branch'] = S
@@ -100,7 +115,7 @@ def run(root):
             elif method == 'tools/list':
                 context = project.context(); work = context['connection']['plan']['mode'] == 'work-capable'
                 result = {'tools': [{'name': name, 'description': desc, 'inputSchema': spec,
-                    'annotations': {'readOnlyHint': action in {'read', 'status', 'bot', 'messages', 'memories'}}}
+                    'annotations': {'readOnlyHint': action in {'read', 'status', 'bot', 'messages', 'memories', 'work'}}}
                     for name, (action, spec, desc) in TOOLS.items() if work or action in {'read', 'status', 'checkpoint', 'assumption'}]}
             elif method == 'tools/call':
                 try:

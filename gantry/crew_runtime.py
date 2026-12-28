@@ -1,4 +1,4 @@
-"""Customer model chooses each action. This harness validates and executes it.
+"""The customer model chooses the work. This harness validates and executes it.
 
 Model tools stay disabled: file/ledger/tool access is brokered here with scoped
 credentials and durable receipts. No engineering choices are embedded in this code.
@@ -21,7 +21,7 @@ from .development import in_scope
 from .model import Fault, canonical, digest, require
 from .project_files import read_file, write_file
 from .runner import persist
-from . import project_sandbox, crew_transfer
+from . import project_sandbox, crew_transfer, crew_progress
 
 SCHEMA = {'type': 'object', 'properties': {
     'action': {'enum': ['observe', 'plan_verification', 'extract_evidence', 'apply_observation', 'issue_open', 'issue_review', 'issue', 'issues', 'requirements', 'propose_requirements', 'integrate', 'read', 'inspect_json', 'edit', 'replace', 'context', 'records', 'inspect', 'tool', 'publish_physical', 'ask', 'resolve', 'decision', 'remember', 'working_state', 'experience_use', 'team', 'stop', 'finish']},
@@ -448,6 +448,13 @@ def action_input(full, workspace, config, last_result, number):
         'Use context to fetch omitted records, inspect to retrieve peer tasks, read for files, tool for real tests, and edit for changes. '
         'Use your own judgment; report, ask or delegate rather than invent evidence. '
         'Record consequential decisions and reusable lessons. Organization workers run independently.')
+    if 'work_assist' in config:
+        crew_progress.offer(context, full, workspace)
+        if 'work_progress' in full:
+            context['instruction'] += (' work_progress is a bounded projection of declared scenarios. '
+                'Observe its limits. Do not use it as verification, permission or a requirement waiver. '
+                'For consultation, prioritize required questions. Optional net_ms estimates concern reversible '
+                'work only. Choose the question and recipient yourself via ask after checking current team and replies.')
     _fit_optional_previews(context, list(full['development']['manifest']), limit=480000)
     if len(canonical(context).encode()) > 480000 and last_result is not None:
         context['last_result'] = {'truncated': True, 'sha256': digest(last_result),
@@ -465,11 +472,14 @@ def run_actions(client, initial, ref, infer, config, root):
     state = json.loads(state_path.read_text()) if state_path.exists() else {'next': 0, 'last_result': None}
     if not state_path.exists(): persist(state_path, state)
     workspace = Path(initial['workspace'])
+    refresh = dict(ref)
+    if 'planning_path' in config.get('work_assist', {}):
+        refresh['progress_path'] = config['work_assist']['planning_path']
     while True:
         number = state['next']; step = root/str(number); step.mkdir(exist_ok=True)
         marker = step/'action.json'; saved = json.loads(marker.read_text()) if marker.exists() else None
         with span(step, 'context'):
-            full = client.call('refresh_bot_task', ref)
+            full = client.call('refresh_bot_task', refresh)
         if saved and saved['phase'] == 'stale':
             # A restart between invalidation and cursor advancement must never
             # submit the discarded action or repeat an old learning plan.
@@ -478,27 +488,49 @@ def run_actions(client, initial, ref, infer, config, root):
             continue
         if saved is None:
             input_path = step/'input.json'
+            candidate = state.get('candidate')
+            if candidate and candidate['round'] != number:
+                candidate = None
+            reassessed = False
             # Reconcile an interrupted inference against its exact old input.
             # Only an untouched step can start a fresh planning journal.
             if full.get('replan_required') and not input_path.exists():
+                reassessed = True
                 from .bot_learning_runtime import plan_task
                 with span(step, 'reassess'):
                     context = action_input(full, workspace, config, state['last_result'], number)
                     plan_task(client, ref, context, infer, step/'learning',
                               mode=config.get('learning_mode', 'always'), replan=full['replan_required'])
-                    full = client.call('refresh_bot_task', ref)
-            with span(step, 'context'):
-                context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
-            persist(input_path, context)
-            with span(step, 'model'):
-                schema = SCHEMA
-                if 'unit_action' in context['action_schemas']:
-                    schema = {**SCHEMA, 'properties':{**SCHEMA['properties'],
-                              'action':{'enum':[*SCHEMA['properties']['action']['enum'], *FACTORY_ACTIONS]}}}
-                receipt = infer(context, schema, step/'model'); validate(receipt['output'], schema)
+                    full = client.call('refresh_bot_task', refresh)
+            # Never replace a pending inference on recovery. Deterministic work
+            # uses the same journal, scope checks and receipts as a model action.
+            receipt = None if input_path.exists() else crew_progress.measurement(full, config, workspace, number)
+            if candidate and not input_path.exists():
+                receipt = (crew_progress.resume(candidate, full)
+                           if not reassessed and 'work_assist' in config else None)
+                if not receipt:
+                    state['last_result'] = {'error': 'stale_basis', 'cancelled_remaining_steps': True,
+                                            'detail': 'Review saved progress and changed context before proceeding.'}
+            context = full
+            if receipt is None:
+                with span(step, 'context'):
+                    context = json.loads(input_path.read_text()) if input_path.exists() else action_input(full, workspace, config, state['last_result'], number)
+                persist(input_path, context)
+                with span(step, 'model'):
+                    schema = SCHEMA
+                    extra = [k for k in (*FACTORY_ACTIONS, 'prepare_candidate', 'request_saved_check')
+                             if k in context['action_schemas']]
+                    if extra:
+                        schema = {**SCHEMA, 'properties':{**SCHEMA['properties'],
+                                  'action':{'enum':[*SCHEMA['properties']['action']['enum'], *extra]}}}
+                    receipt = infer(context, schema, step/'model'); validate(receipt['output'], schema)
             saved = {'phase': 'prepared', 'receipt': receipt, 'before': safe_fingerprint(workspace),
                      'input_state': full['development']['state']['id'],
                      'discussion_version': context['task']['discussion_version']}
+            if context is full:
+                saved['automatic'] = True
+                if candidate:
+                    saved['candidate'] = candidate
             persist(marker, saved)
         output = saved['receipt']['output']; action = output['action']
         key = 'crew-action:' + digest([ref['task_id'], initial['task']['attempt'], number])
@@ -520,7 +552,18 @@ def run_actions(client, initial, ref, infer, config, root):
             persist(marker, saved)
             state.update(next=number+1, last_result=saved['result']); persist(state_path, state); continue
         if saved['phase'] == 'prepared':
-            try: client.call('check_bot_task', {**ref, 'before_action': True})
+            try:
+                guard = {}
+                if saved.get('automatic'):
+                    crew_progress.guard_workspace(full, workspace)
+                    require(saved['input_state'] == full['development']['state']['id'], 'stale_basis', 'Candidate changed')
+                    if saved.get('candidate', {}).get('check_only'):
+                        require('work_assist' in config and
+                                crew_progress.resume(saved['candidate'], full) == saved['receipt'],
+                                'stale_basis', 'Review the latest saved check before dispatch')
+                    if action == 'tool':
+                        guard['before_measurement'] = True
+                client.call('check_bot_task', {**ref, 'before_action': True, **guard})
             except Fault as exc:
                 if exc.code != 'stale_basis': raise
                 saved.update(phase='stale', result={'error': 'stale_basis', 'discarded_model_answer': True})
@@ -530,7 +573,14 @@ def run_actions(client, initial, ref, infer, config, root):
                 try: args = json.loads(output['arguments_json'])
                 except ValueError: raise Fault('invalid_input', 'Action arguments are not JSON')
                 require(isinstance(args, dict), 'invalid_input', 'Arguments must be an object')
-                if action == 'finish':
+                if action in ('prepare_candidate', 'request_saved_check'):
+                    require('work_assist' in config, 'scope_denied', 'Worker assistance is disabled')
+                    plan = crew_progress.prepare(full, json.loads((step/'input.json').read_text()), workspace,
+                                                 args, saved_only=action == 'request_saved_check')
+                    saved.update(phase='completed', candidate=plan, result={
+                        'intent': plan['intent'], 'steps': len(plan['edits']), 'verification_pending': True})
+                    persist(marker, saved)
+                elif action == 'finish':
                     validate(args, BOT_ANSWER)
                     require(not args['edits'], 'invalid_input', 'Use edit actions to preserve intermediate work')
                     if args['status'] == 'completed':
@@ -574,6 +624,8 @@ def run_actions(client, initial, ref, infer, config, root):
         with span(step, 'record'):
             _return_effect(client, saved, marker, 'record_args', 'record_bot_action', key + ':record', ref)
         if action != 'integrate' and safe_fingerprint(workspace) != saved['before']:
+            require(action != 'request_saved_check' and not saved.get('candidate', {}).get('check_only'),
+                    'stale_basis', 'Verification requests cannot checkpoint workspace changes')
             with span(step, 'checkpoint'):
                 if 'checkpoint_args' not in saved:
                     snapshot, missing = capture_workspace(client, workspace, key+':capture', full['zone'])
@@ -581,7 +633,10 @@ def run_actions(client, initial, ref, infer, config, root):
                         'rationale': output['rationale'], 'unfinished': ['Intermediate Bot action; not adopted'],
                         'capture': {'scope': 'Brokered action and saved workspace', 'missing': missing}}
                     persist(marker, saved)
-                _return_effect(client, saved, marker, 'checkpoint_args', 'checkpoint_bot_task', key + ':checkpoint', ref)
+                checkpoint = _return_effect(client, saved, marker, 'checkpoint_args', 'checkpoint_bot_task', key + ':checkpoint', ref)
+                if saved.get('candidate'):
+                    saved['checkpoint_id'] = checkpoint['state']['id']
+                    persist(marker, saved)
         if action == 'tool' and 'error' not in saved.get('tool_result', saved['result']):
             with span(step, 'record'):
                 _publish_tool_evidence(client, ref, config, workspace, saved, marker, key)
@@ -592,6 +647,8 @@ def run_actions(client, initial, ref, infer, config, root):
             if 'final_args' not in saved:
                 saved.update(final_args={**ref, 'report': {k: v for k, v in report.items() if k != 'edits'}},
                              phase='finalizing')
+                if saved.get('automatic') and saved.get('candidate'):
+                    saved['final_args']['dispatch_only'] = True
                 persist(marker, saved)
             try:
                 with span(step, 'record'):
@@ -619,7 +676,8 @@ def run_actions(client, initial, ref, infer, config, root):
                         'checkpoint_fingerprint': safe_fingerprint(workspace), 'final_result': result}
         if saved.get('feedback_args'):
             _return_effect(client, saved, marker, 'feedback_args', 'record_bot_action', key+':feedback', ref)
-        state.update(next=number+1, last_result=saved['result']); persist(state_path, state)
+        state.update(next=number+1, last_result=saved['result'], candidate=crew_progress.advance(saved, number))
+        persist(state_path, state)
 
 
 def reconcile_finish(client, root):

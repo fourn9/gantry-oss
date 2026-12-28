@@ -12,6 +12,11 @@ CHANGE = {'type': 'object', 'required': ['id', 'type', 'data'], 'properties': {
     'expected_revision': {'type': ['string', 'null']}, 'retracted': {'type': 'boolean'}}, 'additionalProperties': False}
 CHANGES = {'type': 'array', 'minItems': 1, 'maxItems': 200, 'items': CHANGE}
 CONTRACTS = {}
+ENGINEERING_PURPOSE = {'enum':['plan','verify','handoff']}
+ENGINEERING_BASIS = {'type':'object','additionalProperties':False,
+    'properties':{'state_id':S,'baseline_state_id':S,'purpose':ENGINEERING_PURPOSE,
+                  'fingerprint':{**S,'minLength':64,'maxLength':64}},
+    'required':['state_id','baseline_state_id','purpose','fingerprint']}
 
 
 def register(names, properties, required=(), description=''):

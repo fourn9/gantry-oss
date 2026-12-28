@@ -273,113 +273,132 @@ class Project:
     def operate(self, action, arguments=None, key=None):
         a = arguments or {}; key = key or secrets.token_hex(16)
         if action == 'status': return self.context()
+        if action in {'work', 'prepare-candidate', 'check-saved'}:
+            from .contracts import validate
+            from .project_mcp import TOOLS
+            spec = TOOLS['project_' + action.replace('-', '_')][1]
+            validate(a if action == 'work' else {**a, 'request_id': key}, spec)
         clean_bytes(canonical(a).encode())
         if action in {'bot', 'messages', 'memories', 'remember', 'message', 'resolve'}:
             command = 'connection_team_read' if action in {'bot', 'messages', 'memories'} else 'connection_team'
             return self.client.call(command, {'action': 'context' if action == 'bot' else action, 'arguments': a}, key)
         branch_lock = hashlib.sha256(str(a.get('branch', 'main')).encode()).hexdigest()
         with locked(self.meta/('project-'+branch_lock+'.lock')):
-            context = self.context(); plan = context['connection']['plan']
-            if action in {'submit', 'review', 'respond', 'assumption'}:
-                result = self.client.call('connection_'+action, a, key)
-                if action == 'submit' and plan['delegation']['mentor'] == 'codex-subscription':
-                    from .project_mentor import review
-                    return {'submission': result, 'review': review(self, result['id'])}
-                return result
-            if action == 'branch':
-                result = self.client.call('connection_branch', a, key)
-                directory = private_dir(self.meta/'branches')/a['name']
-                private_dir(directory); target = directory/'workspace'
-                if target.exists():
-                    _, hashes, _ = inventory(target, plan['paths'])
-                    require(hashes == {p: v['hash'] for p, v in result['artifact']['manifest']['files'].items()},
-                            'conflict', 'Branch restore differs; existing edits preserved')
-                else:
-                    with tempfile.TemporaryDirectory(prefix='.restore-', dir=directory) as staging:
-                        bundle = Path(staging)/'workspace'; bundle.mkdir()
-                        for name, content in result['artifact']['files'].items():
-                            require(covered(name, plan['paths']), 'scope_denied', 'Branch file outside scope')
-                            dest = bundle/name; dest.parent.mkdir(parents=True, exist_ok=True)
-                            dest.write_bytes(clean_bytes(base64.b64decode(content)))
-                        bundle.rename(target)
-                return {'branch': result['branch'], 'name': a['name'], 'workspace': str(target),
-                        'formal_adoption': False}
-            branch = a.get('branch', 'main')
-            workroot = self.root
-            if branch != 'main':
-                require(branch in context['connection']['branches'], 'not_found', 'Unknown candidate branch')
-                workroot = self.meta/'branches'/branch/'workspace'
-                require(workroot.is_dir() and not workroot.is_symlink() and not workroot.parent.is_symlink()
-                        and not workroot.parent.parent.is_symlink(), 'scope_denied', 'Unsafe branch workspace')
-            if action == 'checkpoint':
-                files, hashes, _ = inventory(workroot, plan['paths'])
-                return self.client.call('connection_checkpoint', {'expected_state': a['expected_state'],
-                    'files': files, 'summary': a['summary'], 'rationale': a['rationale'], 'unfinished': a.get('unfinished', []),
-                    'branch': branch}, key)
-            require(action in {'read', 'edit', 'test'}, 'reauthorization_required', 'Operation is not delegated')
-            path = a.get('path')
-            if action in {'read', 'edit'}:
-                require(covered(path, plan['paths']), 'reauthorization_required', 'Path not approved')
-            journal_dir = private_dir(self.meta/'operations')
-            journal_path = journal_dir/(hashlib.sha256(key.encode()).hexdigest()+'.json')
-            fingerprint = digest({'action': action, 'args': a})
-            old = load(journal_path) if journal_path.exists() else None
-            if old:
-                require(old['fingerprint'] == fingerprint, 'idempotency_mismatch', 'Request ID reused with different operation')
-                if old['phase'] == 'completed':
-                    result = dict(old['result'])
-                    if action == 'read':
-                        raw = read_file(workroot, path)
-                        require(hashlib.sha256(raw).hexdigest() == result['sha256'], 'stale_basis', 'File changed since this read request')
-                        result['base64'] = base64.b64encode(raw).decode()
-                    return result
-                # An uncertain process must not execute twice. Reads/edits also require explicit reconciliation.
-                raise Fault('operation_uncertain', 'Prior operation interrupted; inspect journal and current files before using a new request ID')
-            command = plan['commands'].get(a.get('command')) if action == 'test' else None
-            if action == 'test':
-                require(command is not None, 'reauthorization_required', 'Command not approved')
-                files, hashes, _ = inventory(workroot, plan['paths']); input_hash = digest(hashes)
-                require(all(hashes.get(p) == h for p, h in plan['files'].items() if not covered(p, plan['write_paths'])),
-                        'stale_basis', 'A read-only dependency or acceptance test changed; reapprove the baseline')
-            elif action == 'edit': input_hash = a['expected_hash']
-            else: input_hash = digest({'path': path})
-            auth = {'operation': action, 'input_hash': input_hash, 'branch': branch}
-            if a.get('from_review'): auth['from_review'] = a['from_review']
-            if path: auth['path'] = path
-            if command: auth.update(command=a['command'], command_hash=digest(command))
-            authorized = self.client.call('authorize_connection_operation', auth, key+':start')
-            row = {'phase': 'started', 'fingerprint': fingerprint, 'operation_id': authorized['id']}
-            save(journal_path, row)
-            try:
+            if action in {'work', 'prepare-candidate', 'check-saved'}:
+                from .project_candidate import perform
+                return perform(self, action, a, key)
+            return self._operate_locked(action, a, key)
+
+    def _operate_locked(self, action, a, key, *, expected_hashes=None, expected_state=None):
+        context = self.context(); plan = context['connection']['plan']
+        if expected_state is not None:
+            require(context['connection']['state_id'] == expected_state, 'stale_basis', 'Saved draft moved')
+        if action in {'submit', 'review', 'respond', 'assumption'}:
+            result = self.client.call('connection_'+action, a, key)
+            if action == 'submit' and plan['delegation']['mentor'] == 'codex-subscription':
+                from .project_mentor import review
+                return {'submission': result, 'review': review(self, result['id'])}
+            return result
+        if action == 'branch':
+            result = self.client.call('connection_branch', a, key)
+            directory = private_dir(self.meta/'branches')/a['name']
+            private_dir(directory); target = directory/'workspace'
+            if target.exists():
+                _, hashes, _ = inventory(target, plan['paths'])
+                require(hashes == {p: v['hash'] for p, v in result['artifact']['manifest']['files'].items()},
+                        'conflict', 'Branch restore differs; existing edits preserved')
+            else:
+                with tempfile.TemporaryDirectory(prefix='.restore-', dir=directory) as staging:
+                    bundle = Path(staging)/'workspace'; bundle.mkdir()
+                    for name, content in result['artifact']['files'].items():
+                        require(covered(name, plan['paths']), 'scope_denied', 'Branch file outside scope')
+                        dest = bundle/name; dest.parent.mkdir(parents=True, exist_ok=True)
+                        dest.write_bytes(clean_bytes(base64.b64decode(content)))
+                    bundle.rename(target)
+            return {'branch': result['branch'], 'name': a['name'], 'workspace': str(target),
+                    'formal_adoption': False}
+        branch = a.get('branch', 'main')
+        workroot = self.root
+        if branch != 'main':
+            require(branch in context['connection']['branches'], 'not_found', 'Unknown candidate branch')
+            workroot = self.meta/'branches'/branch/'workspace'
+            require(workroot.is_dir() and not workroot.is_symlink() and not workroot.parent.is_symlink()
+                    and not workroot.parent.parent.is_symlink(), 'scope_denied', 'Unsafe branch workspace')
+        if action == 'checkpoint':
+            files, hashes, _ = inventory(workroot, plan['paths'])
+            require(expected_hashes is None or hashes == expected_hashes,
+                    'stale_basis', 'Approved files moved before checkpoint')
+            return self.client.call('connection_checkpoint', {'expected_state': a['expected_state'],
+                'files': files, 'summary': a['summary'], 'rationale': a['rationale'], 'unfinished': a.get('unfinished', []),
+                'branch': branch}, key)
+        require(action in {'read', 'edit', 'test'}, 'reauthorization_required', 'Operation is not delegated')
+        path = a.get('path')
+        if action in {'read', 'edit'}:
+            require(covered(path, plan['paths']), 'reauthorization_required', 'Path not approved')
+        journal_dir = private_dir(self.meta/'operations')
+        journal_path = journal_dir/(hashlib.sha256(key.encode()).hexdigest()+'.json')
+        fingerprint = digest({'action': action, 'args': a})
+        old = load(journal_path) if journal_path.exists() else None
+        if old:
+            require(old['fingerprint'] == fingerprint, 'idempotency_mismatch', 'Request ID reused with different operation')
+            if old['phase'] == 'completed':
+                result = dict(old['result'])
                 if action == 'read':
                     raw = read_file(workroot, path)
-                    result = {'path': path, 'sha256': hashlib.sha256(raw).hexdigest(), 'base64': base64.b64encode(raw).decode()}
-                elif action == 'edit':
-                    raw = a['content'].encode(); self.context()
-                    write_file(workroot, path, raw, a['expected_hash'])
-                    result = {'path': path, 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
-                else:
-                    with tempfile.TemporaryDirectory(prefix='gantry-test-') as directory:
-                        scratch = Path(directory).resolve()
-                        for name, content in files.items():
-                            dest = scratch/name; dest.parent.mkdir(parents=True, exist_ok=True); dest.write_bytes(base64.b64decode(content))
-                        result = execute(command, scratch, plan['runtime_roots'], plan['sandbox'], self.context)
-                    try: clean_bytes(result['output'].encode())
-                    except Fault: result['output'] = '[Output withheld: possible credential]'
-                summary = 'Scoped '+action+' completed'
-                receipt = self.client.call('complete_connection_operation', {'operation_id': authorized['id'],
-                    'status': 'failed' if action == 'test' and result['exit_code'] != 0 else 'completed',
-                    'summary': summary, 'output_hash': digest(result),
-                    'details': {k: v for k, v in result.items() if k != 'base64'}}, key+':finish')
-                result['receipt'] = receipt
-                # Read contents are not duplicated in journals; Core checkpoints retain approved bytes.
-                saved_result = {k: v for k, v in result.items() if k != 'base64'}
-                save(journal_path, {**row, 'phase': 'completed', 'result': saved_result})
+                    require(hashlib.sha256(raw).hexdigest() == result['sha256'], 'stale_basis', 'File changed since this read request')
+                    result['base64'] = base64.b64encode(raw).decode()
                 return result
-            except Exception as exc:
-                # Do not persist exception bodies or args: these can contain paths/content/credentials.
-                save(journal_path, {**row, 'phase': 'interrupted', 'error_class': type(exc).__name__})
-                raise
+            # An uncertain process must not execute twice. Reads/edits also require explicit reconciliation.
+            raise Fault('operation_uncertain', 'Prior operation interrupted; inspect journal and current files before using a new request ID')
+        command = plan['commands'].get(a.get('command')) if action == 'test' else None
+        if action == 'test':
+            require(command is not None, 'reauthorization_required', 'Command not approved')
+            files, hashes, _ = inventory(workroot, plan['paths']); input_hash = digest(hashes)
+            require(expected_hashes is None or hashes == expected_hashes,
+                    'stale_basis', 'Approved files moved before checking')
+            require(all(hashes.get(p) == h for p, h in plan['files'].items() if not covered(p, plan['write_paths'])),
+                    'stale_basis', 'A read-only dependency or acceptance test changed; reapprove the baseline')
+        elif action == 'edit': input_hash = a['expected_hash']
+        else: input_hash = digest({'path': path})
+        auth = {'operation': action, 'input_hash': input_hash, 'branch': branch}
+        if a.get('from_review'): auth['from_review'] = a['from_review']
+        if path: auth['path'] = path
+        if command: auth.update(command=a['command'], command_hash=digest(command))
+        authorized = self.client.call('authorize_connection_operation', auth, key+':start')
+        require(expected_state is None or authorized['state_id'] == expected_state,
+                'stale_basis', 'Candidate changed during authorization')
+        row = {'phase': 'started', 'fingerprint': fingerprint, 'operation_id': authorized['id']}
+        save(journal_path, row)
+        try:
+            if action == 'read':
+                raw = read_file(workroot, path)
+                result = {'path': path, 'sha256': hashlib.sha256(raw).hexdigest(), 'base64': base64.b64encode(raw).decode()}
+            elif action == 'edit':
+                raw = a['content'].encode(); self.context()
+                write_file(workroot, path, raw, a['expected_hash'])
+                result = {'path': path, 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
+            else:
+                with tempfile.TemporaryDirectory(prefix='gantry-test-') as directory:
+                    scratch = Path(directory).resolve()
+                    for name, content in files.items():
+                        dest = scratch/name; dest.parent.mkdir(parents=True, exist_ok=True); dest.write_bytes(base64.b64decode(content))
+                    result = execute(command, scratch, plan['runtime_roots'], plan['sandbox'], self.context)
+                try: clean_bytes(result['output'].encode())
+                except Fault: result['output'] = '[Output withheld: possible credential]'
+            summary = 'Scoped '+action+' completed'
+            receipt = self.client.call('complete_connection_operation', {'operation_id': authorized['id'],
+                'status': 'failed' if action == 'test' and result['exit_code'] != 0 else 'completed',
+                'summary': summary, 'output_hash': digest(result),
+                'details': {k: v for k, v in result.items() if k != 'base64'}}, key+':finish')
+            result['receipt'] = receipt
+            # Read contents are not duplicated in journals; Core checkpoints retain approved bytes.
+            saved_result = {k: v for k, v in result.items() if k != 'base64'}
+            save(journal_path, {**row, 'phase': 'completed', 'result': saved_result})
+            return result
+        except Exception as exc:
+            # Do not persist exception bodies or args: these can contain paths/content/credentials.
+            save(journal_path, {**row, 'phase': 'interrupted', 'error_class': type(exc).__name__})
+            raise
 
 
 def disconnect(root):

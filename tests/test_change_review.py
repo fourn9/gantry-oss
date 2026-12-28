@@ -76,6 +76,20 @@ class ChangeReviewTests(unittest.TestCase):
         return self.mentor.call('complete_change_review', {'submission_id': r['id'], 'fence': lease['fence'],
             'output': self.output(r, verdict), 'context_fingerprint': self.call('get_change_review', {'submission_id': r['id']})['context_fingerprint']})
 
+    def test_engineering_handoff_reports_actual_review_without_adopting(self):
+        r = self.setup_review()
+        def brief():
+            return self.call('get_engineering_context', {'state_id':r['state_id'],'purpose':'handoff'})
+        self.assertEqual(brief()['handoff']['pending_roles'], ['mechanical'])
+        lease = self.claim(r)
+        self.report(r)
+        self.complete(r,lease)
+        view = brief()
+        self.assertEqual(view['handoff']['status'],'completed')
+        self.assertEqual(view['handoff']['verdict'],'changes_requested')
+        self.assertFalse(view['formal_adoption'])
+        self.assertIn('address_review',[x['action'] for x in view['wait_for']])
+
     def test_loop_and_replay(self):
         r = self.setup_review(); lease = self.claim(r)
         report = self.report(r); self.assertNotIn('fence', report)

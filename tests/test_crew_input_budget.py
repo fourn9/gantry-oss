@@ -64,3 +64,22 @@ class ActionInputBudgetTests(unittest.TestCase):
         with c.worker('designer',infer) as worker: result=worker.tick()[0]
         self.assertEqual(result['task']['status'],'completed')
         self.assertEqual(len(contexts),2)
+
+class ScopedInputTests(unittest.TestCase):
+    def test_actor_sees_same_brief_once_and_can_follow_the_full_evidence_pointer(self):
+        from gantry.crew_runtime import action_input
+        fixture = fixtures.BotBoundedContextTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        source = fixture.full
+        row = dict(check_id='height', source_state_id='older', decision='hold', decision_reasons=['scope_not_recorded'],
+                   changes=[], status='unknown',inputs={'part.txt':'x'*64},limitations=['detailed-body'*5000])
+        source['development']['measurement_plan'] = dict(target_state_id=source['development']['state']['id'],
+                                                        items=[row],partial=False)
+        output = action_input(source,fixture.workspace,{},None,0)
+        self.assertFalse('detailed-body' in canonical(output))
+        info = output['handoff']['measurements']
+        self.assertEqual(info['items'][0]['decision'],'hold')
+        self.assertEqual(info['sha256'],digest([row]))
+        self.assertEqual(info['pointer'],'/development/measurement_plan/items')
+        self.assertIn('detailed-body',canonical(source))

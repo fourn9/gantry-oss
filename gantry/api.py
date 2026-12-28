@@ -3,6 +3,7 @@ import base64
 from pathlib import Path
 
 from .client import Client
+from .engineering_delta import apply_engineering_delta
 from .interfaces import SURFACES
 from .model import digest, require
 
@@ -34,8 +35,17 @@ class _Surface(Client):
     def tool_inputs(self, project_id, snapshot):
         return self.call('get_tool_inputs',dict(project_id=project_id,snapshot=snapshot))
 
-    def context(self, state_id, *, baseline_state_id=None):
+    def context(self, state_id, *, baseline_state_id=None, purpose=None, with_cursor=False, since=None,
+                progress_path=None):
         args = {'state_id':state_id}
+        if progress_path is not None:
+            args['progress_path'] = progress_path
+        if purpose is not None:
+            args['purpose'] = purpose
+        if with_cursor:
+            args['with_cursor'] = True
+        if since is not None:
+            args['since'] = since
         if baseline_state_id:
             args['baseline_state_id'] = baseline_state_id
         return self.call('get_engineering_context',args)
@@ -44,6 +54,33 @@ class _Surface(Client):
 class EngineeringClient(_Surface):
     """Direct agent use. Propose checks here. Execute approved recipes with a separate Runner."""
     surface = 'engineering'
+
+    def work(self, state_id, *, if_work_basis=None):
+        """Read complete editable inputs and the owner-approved check for this exact head."""
+        args = dict(state_id=state_id)
+        if if_work_basis is not None:
+            args['if_work_basis'] = if_work_basis
+        return self.call('get_engineering_work', args)
+
+    def prepare_candidate(self, work, *, edits, rationale, key):
+        """Submit complete text edits and request an offline check, without selecting the draft."""
+        return self.call('prepare_engineering_candidate', dict(state_id=work['state_id'],
+                         work_basis=work['work_basis'], edits=edits, rationale=rationale), key)
+
+    def request_saved_check(self, work, *, rationale, key):
+        """Request the approved check on an unshared head without writing files."""
+        return self.call('request_saved_engineering_check', dict(state_id=work['state_id'],
+                         work_basis=work['work_basis'], rationale=rationale), key)
+
+    def check_result(self, contract_id, *, if_result_basis=None):
+        """Read current evidence for this proposal, including negative results."""
+        args = dict(contract_id=contract_id)
+        if if_result_basis is not None:
+            args['if_result_basis'] = if_result_basis
+        return self.call('get_engineering_check_result', args)
+
+    def knowledge(self, state_id, query, **options):
+        return self.call('search_engineering_knowledge',dict(state_id=state_id,query=query,**options))
 
     def investigate(self, project_id, unit, check_id, **options):
         return self.call('get_unit_investigation',dict(project_id=project_id,unit=unit,check_id=check_id,**options))
@@ -62,9 +99,11 @@ class EngineeringClient(_Surface):
         return self.call('request_unit_checks', dict(action_id=action_id,expected_head=expected_head,
                                                   station=station,stage=stage),key)
 
-    def request_check(self, state_id, *, recipe, recipe_hash, verdict_file, title, rationale, acceptance, key):
+    def request_check(self, state_id, *, recipe, recipe_hash, verdict_file, title, rationale, acceptance, key,
+                      engineering_basis=None):
         return self.call('request_engineering_check',dict(state_id=state_id,recipe=recipe,recipe_hash=recipe_hash,
-                         verdict_file=verdict_file,title=title,rationale=rationale,acceptance=acceptance),key)
+                         verdict_file=verdict_file,title=title,rationale=rationale,acceptance=acceptance,
+                         **({'engineering_basis':engineering_basis} if engineering_basis is not None else {})),key)
 
 
 class PlatformClient(_Surface):

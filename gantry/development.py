@@ -91,6 +91,11 @@ class DevelopmentMixin:
         d = self._dev_session(s, actor, a['session_id']); self._dev_human(actor, d)
         require(d['version'] == a['version'], 'stale_basis', 'Delegation changed')
         d.update(self._dev_policy(s, a)); d['version'] += 1
+        # A replacement policy never inherits consent to run checks on unselected drafts.
+        d.pop('candidate_check', None)
+        if a.get('candidate_check'):
+            from .engineering_candidate import configure
+            configure(self, s, actor, d, a['candidate_check'])
         d['reason'] = a['reason']
         # Running jobs remain reserved. Workers observe revoked delegation and stop.
         for e in list(s.get('dev_executions', {}).values()):
@@ -134,7 +139,10 @@ class DevelopmentMixin:
             if c['stale_requirements']:
                 reasons.append('stale_requirements')
             blocked[c['id']] = reasons
-            c['applicable'] = c['input_snapshot'] == d['snapshot'] and c['generation'] == d['generation'] and not reasons
+            eligible = c['generation'] == d['generation'] and not reasons
+            c['applicable'] = not c.get('draft_binding') and c['input_snapshot'] == d['snapshot'] and eligible
+            if c.get('draft_binding'):
+                c['draft_applicable'] = eligible
         for e in result['executions']:
             reasons = list(blocked.get(e.get('contract_id'),[]))
             if e['status']=='running' and e['origin']=='delegated':
@@ -200,20 +208,23 @@ class DevelopmentMixin:
     def cmd_mentor_propose(self, s, actor, a, effects, notices, con):
         return self._propose_development_contract(s, actor, a, effects, notices, con)
 
-    def _propose_development_contract(self, s, actor, a, effects, notices, con):
+    def _propose_development_contract(self, s, actor, a, effects, notices, con, *, draft=None):
         require(not s.get('dev_sessions', {}).get(a['session_id'], {}).get('automation_project'),
                 'analysis_required', 'Use a leased analysis for an automated session')
-        return self._mentor_propose(s, actor, a, effects, notices, con)
+        return self._mentor_propose(s, actor, a, effects, notices, con, draft=draft)
 
-    def _mentor_propose(self, s, actor, a, effects, notices, con, review=None):
+    def _mentor_propose(self, s, actor, a, effects, notices, con, review=None, *, draft=None):
         d = self._dev_session(s, actor, a['session_id']); self.allowed(actor, 'propose')
         require(review is not None or d['id'] not in s.get('review_teams', {}), 'analysis_required', 'Submit an explicit change review for this session')
         require(d['mode'] != 'record', 'mode_disabled', 'Mentor is disabled in record-only mode')
         m = self._dev_get(s, 'dev_milestones', a['milestone_id'])
         require(m['session_id'] == d['id'] and m['status'] == 'pending', 'conflict', 'Milestone already handled or outside development')
         c = copy.deepcopy(a['contract'])
+        if draft:
+            c['draft_binding'] = draft
         if d.get('active_state'):
-            require(a.get('input_state') == (review['state_id'] if review else d['active_state']), 'stale_basis', 'Mentor must name the current development state')
+            expected = (draft or review)['state_id'] if (draft or review) else d['active_state']
+            require(a.get('input_state') == expected, 'stale_basis', 'Mentor must name the current development state')
             state = self._continuity_state(s, actor, a['input_state'])
             allowed_refs = {state['id'], state['snapshot'], m['id'], *m['references']}
             require(a.get('evidence') and set(a['evidence']) <= allowed_refs,
@@ -226,7 +237,7 @@ class DevelopmentMixin:
                      selection_reason=a.get('selection_reason', c['rationale']))
         require(c['expected_outputs'] and c['completion']['required_files'], 'invalid_input', 'At least one required output is needed')
         self._dev_artifact(s, c['input_snapshot'])
-        require(c['input_snapshot'] == (state['snapshot'] if review else d['snapshot']) and m['generation'] == d['generation'], 'stale_basis', 'Mentor input is stale')
+        require(c['input_snapshot'] == (state['snapshot'] if review or draft else d['snapshot']) and m['generation'] == d['generation'], 'stale_basis', 'Mentor input is stale')
         self._dev_paths(c['write_scope'], True); self._dev_paths(c['expected_outputs'])
         self._dev_paths(c['completion']['required_files'])
         if c['completion'].get('verdict_file'):
@@ -246,6 +257,10 @@ class DevelopmentMixin:
 
     def _external_blocks(self, s, c):
         reasons = []
+        if c.get('draft_binding'):
+            from .engineering_candidate import current
+            if not current(self, s, c):
+                reasons.append('stale_candidate')
         if c.get('process_change_id') and not self._process_contract_current(s,c):
             reasons.append('production_basis_changed')
         basis = s.get('dev_states',{}).get(c.get('input_state')) or {'snapshot':c['input_snapshot']}
@@ -264,7 +279,10 @@ class DevelopmentMixin:
                 actor['kind']=='human' or actor.get('service_role')=='service-runner'):
             reasons.append('independent_runner_required')
         if c['generation'] != d['generation']: reasons.append('stale_basis')
-        if c.get('review_submission'):
+        if c.get('draft_binding'):
+            if actor.get('service_role') != 'service-runner' or actor['id'] == c['proposed_by']:
+                reasons.append('independent_runner_required')
+        elif c.get('review_submission'):
             try:
                 r, team = self._review_access(s, actor, c['review_submission'])
                 change = self._review_current(s, r, team)
@@ -449,6 +467,8 @@ class DevelopmentMixin:
         require(c['version'] == a['version'], 'stale_basis', 'Contract changed')
         reasons = [r for r in self._dev_reasons(s, actor, d, c) if r not in {'budget_exhausted', 'resource_unavailable', 'conflict'}]
         if reasons: return {'reused': False, 'reasons': reasons}
+        if c.get('draft_binding'):
+            return {'reused': False, 'reasons': ['measurement_execution_required']}
         from .measurement_evidence import recorded_measurement_recipe
         if recorded_measurement_recipe(con, d['id'], c['recipe_hash']):
             return {'reused': False, 'reasons': ['measurement_execution_required']}

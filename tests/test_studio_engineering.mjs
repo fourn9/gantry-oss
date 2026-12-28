@@ -53,3 +53,14 @@ test('truncated measurement history stays visible even with no candidate result'
  const d=detail();d.selected.measurement_plan={target_state_id:'new',items:[],partial:true};
  assert.match(checks(d),/Partial measurement history/);
 });
+
+test('strict hold overrides a legacy reusable candidate and earlier action',()=>{
+ const d=detail();
+ d.selected.measurement_plan={target_state_id:'new',partial:false,items:[
+   {check_id:'fixture',source_state_id:'old',applicability:'reusable',status:'pass',decision:'hold',
+    decision_reasons:['scope_not_recorded'],action:'Use the old observation.'}]};
+ const html=checks(d);
+ assert.doesNotMatch(html,/Reuse measurement|Use the old observation/);
+ assert.match(html,/Resolve evidence gap/);
+ assert.match(html,/scope not recorded/);
+});

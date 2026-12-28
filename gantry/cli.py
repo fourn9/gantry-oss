@@ -31,11 +31,13 @@ def main(service=None):
     connect.add_argument('--done', action='append', help='Completion condition; repeat as needed')
     connect.add_argument('--constraint', action='append', help='Fixed constraint')
     connect.add_argument('--hold', action='append', help='Hold condition requiring owner decision')
+    connect.add_argument('--progress-path', help='Read-only finite scenario plan for --goal and --done')
     connect.add_argument('--mentor', choices=['client', 'codex-subscription'], default='client')
     disconnect = sub.add_parser('disconnect', help='Revoke this project connection; preserve audit history')
     disconnect.add_argument('root', nargs='?', default='.')
     project = sub.add_parser('project', help='Use scoped project operations with the agent credential')
     project.add_argument('action', choices=['status', 'read', 'edit', 'test', 'checkpoint', 'audit',
+        'work', 'prepare-candidate', 'check-saved',
         'submit', 'review', 'respond', 'assumption', 'branch', 'mentor-prepare', 'mentor-finish', 'mentor-run', 'mentor-recover',
         'team', 'bot', 'messages', 'memories', 'remember', 'message', 'resolve', 'unlimit'])
     project.add_argument('--root', default='.')
@@ -258,13 +260,15 @@ def main(service=None):
                 print('Approve this connection? [y/N] ', end='', file=sys.stderr, flush=True)
                 return sys.stdin.readline().strip().lower() == 'y'
             delegation = None
-            if args.goal or args.done or args.constraint or args.hold or args.mentor != 'client':
+            if args.goal or args.done or args.constraint or args.hold or args.progress_path or args.mentor != 'client':
                 from .model import require
                 require(args.goal and args.done, 'invalid_input', 'Provide --goal and at least one --done')
                 delegation = {'goal': args.goal, 'done': args.done,
                     'constraints': args.constraint or ['No changed requirements or hardware operation'],
                     'hold': args.hold or ['An owner-only decision is necessary'], 'max_reviews': None,
                     'max_tests': None, 'max_branches': 3, 'mentor': args.mentor}
+                if args.progress_path is not None:
+                    delegation['progress_path'] = args.progress_path
             result = connect_project(args.root, mode=args.mode, paths=args.path, commands=commands,
                 client=args.client, ttl=args.ttl, prepare=args.prepare, approval=args.approve, confirm=confirm,
                 delegation=delegation, write_paths=args.write_path)
@@ -293,7 +297,7 @@ def main(service=None):
             else:
                 payload = json.loads(sys.stdin.read() if args.input == '-' else Path(args.input).read_text()) if args.input else {}
                 from .project_mcp import dispatch
-                if args.action not in {'status', 'review', 'bot', 'messages', 'memories', 'mentor-prepare', 'mentor-finish', 'mentor-run', 'mentor-recover'}:
+                if args.action not in {'status', 'work', 'review', 'bot', 'messages', 'memories', 'mentor-prepare', 'mentor-finish', 'mentor-run', 'mentor-recover'}:
                     payload['request_id'] = args.request_id or payload.get('request_id') or secrets.token_hex(16)
                 result = dispatch(project, 'project_'+args.action.replace('-', '_'), payload)
         elif args.command == 'feedback':
