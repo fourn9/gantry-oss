@@ -106,7 +106,7 @@ def view(core,s,actor,a):
         require(accessible(core,s,actor,e),'scope_denied','Cannot read the full change evidence')
         item = {k:e[k] for k in ('id','input_state','input_snapshot','status','attempt_id','actor','contract_id',
                 'started_at','finished_at','recipe_hash','engineering_verdict','observation_step','measurement_id',
-                'output_snapshot','logs_snapshot','inspection','timing_ms') if k in e}
+                'output_snapshot','logs_snapshot','inspection','timing_ms','report_retries') if k in e}
         step = s.get('dev_steps',{}).get(e.get('observation_step'),{})
         if step:
             core.zone_write(actor,core._dev_artifact(s,step['snapshot'])['zone'])

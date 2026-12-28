@@ -5765,12 +5765,36 @@
           "type": "object"
         },
         "output_snapshot": {
+          "additionalProperties": false,
           "minLength": 1,
-          "type": "string"
+          "properties": {
+            "kind": {
+              "enum": [
+                "observation",
+                "unchanged"
+              ]
+            },
+            "step_id": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": [
+            "string",
+            "object"
+          ]
         },
         "rationale": {
           "minLength": 1,
           "type": "string"
+        },
+        "report_retries": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
         },
         "summary": {
           "minLength": 1,
@@ -5790,11 +5814,6 @@
               "type": "integer"
             },
             "inspect": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "recoveries": {
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
@@ -12729,6 +12748,29 @@
       "additionalProperties": false,
       "properties": {
         "basis": {
+          "type": "object"
+        },
+        "check_inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "check_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "plan_path": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "plan_sha256": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_path",
+            "plan_sha256",
+            "check_id"
+          ],
           "type": "object"
         },
         "intent": {

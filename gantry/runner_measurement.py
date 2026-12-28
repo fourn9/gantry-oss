@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 
 from .development import in_scope
-from .model import canonical, Fault, require
+from .model import canonical, digest, Fault, require
 from .physical_evidence import evaluate, measurement_check, scoped_measurement_plan
 from .physical_execution import read, write_evidence_file
 
@@ -131,3 +131,39 @@ def publish(root,journal,raw):
         require(previous == journal['previous_report_hash'], 'stale_basis', 'Report destination changed')
         write_evidence_file(target, raw)
         sync(target.parent)
+
+
+def select_inputs(client,journal):
+    """Negotiate an input projection only for a single approved observation."""
+    cfg = journal['recipe'].get('measurement')
+    contract = journal['contract']
+    if not (cfg and cfg['input_coverage']=='declared_complete' and journal.get('publication_version')==1
+            and journal['execution'].get('input_state') and len(contract['expected_outputs'])==1
+            and contract['expected_outputs']==contract['completion']['required_files']):
+        return None
+    revision = journal['execution']['input_snapshot']
+    try:
+        result = client.call('restore_artifact',dict(revision_id=revision, metadata_only=True,
+            check_inputs={k:cfg[k] for k in ('plan_path','plan_sha256','check_id')}))
+    except Fault as exc:
+        if exc.code in {'plan_changed','measurement_plan_invalid','measurement_inputs_invalid',
+                        'component_inputs_incomplete','report_not_declared'}:
+            # Retain legacy diagnostics when a saved plan cannot be projected.
+            return None
+        raise
+    require(result['revision_id']==revision,'stale_basis','Unexpected measurement revision')
+    if (result['report']!=contract['expected_outputs'][0]
+            or contract['completion'].get('verdict_file',result['report'])!=result['report']):
+        return None
+    return result['manifest']['files']
+
+
+def projected_output(root,journal,fingerprint):
+    if journal['execution_status']!='completed':
+        return {'kind':'unchanged'}
+    record = journal['measurement']
+    expected = {**record['inputs'],record['plan_path']:record['plan_sha256'],
+                record['report_path']:record['report_sha256']}
+    require(fingerprint(root/'workspace')==digest(expected) and not journal['outbox'],
+            'stale_basis','Unexpected input, rename, or deletion in projected workspace')
+    return {'kind':'observation','step_id':journal['observation']['id']}

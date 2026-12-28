@@ -52,7 +52,9 @@ register('capture_artifact', {'files': {'type': 'object', 'additionalProperties'
                                     'properties': {'revision_id': S, 'path': S}, 'additionalProperties': False}}},
                             'zone': S, 'source': O, 'capture_scope': S, 'missing_dependencies': A}, ['files'],
          'Store base64 bytes (32 MiB/file, 64 MiB/request) or assemble ordered saved file parts. No nested parts. Up to 10000 logical files and 1 GiB total.')
-register('restore_artifact', {'revision_id': S, 'metadata_only': {'type': 'boolean'}}, ['revision_id'],
+register('restore_artifact', {'revision_id': S, 'metadata_only': {'type': 'boolean'},
+         'check_inputs': {'type':'object', 'properties':{'plan_path':S,'plan_sha256':S,'check_id':S},
+                          'required':['plan_path','plan_sha256','check_id'],'additionalProperties':False}}, ['revision_id'],
          'Return saved bytes or metadata_only manifest. Chunked files require read_artifact_chunk; hashes cover each part and the complete file.')
 register('read_artifact_chunk', {'revision_id': S, 'path': S, 'index': {'type': 'integer', 'minimum': 0}},
          ['revision_id', 'path', 'index'], 'Read one hash-verified part, at most 32 MiB. Ordinary files have only index 0.')

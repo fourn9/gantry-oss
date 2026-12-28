@@ -186,13 +186,19 @@ def _run_locked(client, contract_id, recipes, root, interval):
         if not result['allowed']:
             journal.unlink(); return result
         j.update(phase='preparing', execution=result['execution'], contract=result['contract'],
+                 publication_version=result.get('observation_publication'),
                  timeout=min(result['timeout_seconds'], j['recipe'].get('timeout_seconds', 300)))
         persist(journal, j)
     supervisor = None
     workspace = root / 'workspace'
     if j['phase'] == 'preparing':
         acquired = time.monotonic_ns()
-        if not workspace.exists(): restore_files(client, j['execution']['input_snapshot'], workspace, cache_dir=root.parent.parent/'.gantry-cache')
+        selected = runner_measurement.select_inputs(client,j)
+        j['projected'] = selected is not None
+        if not workspace.exists():
+            restored = restore_files(client,j['execution']['input_snapshot'],workspace,
+                cache_dir=root.parent.parent/'.gantry-cache',selected=selected)
+            j['transfer'] = restored['transfer']
         # Check server cancellation/deadline before launching anything.
         current = client.call('development_state', {'session_id': j['execution']['session_id']})
         e = next(x for x in current['executions'] if x['id'] == j['execution']['id'])
@@ -200,8 +206,9 @@ def _run_locked(client, contract_id, recipes, root, interval):
         launch = e.get('continuation_allowed', True) and e['status']=='running' and e['deadline'] > time.time_ns()//1000000
         j.update(job_id=uid('job'), missing=[], previous=fingerprint(workspace), outbox=[])
         if launch and 'measurement' in j['recipe']:
-            manifest = client.call('restore_artifact', {'revision_id': e['input_snapshot'], 'metadata_only': True})
-            runner_measurement.prepare(root, j, manifest['manifest']['files'])
+            if selected is None:
+                selected = client.call('restore_artifact', {'revision_id': e['input_snapshot'], 'metadata_only': True})['manifest']['files']
+            runner_measurement.prepare(root, j, selected)
         j['timing_ms'] = {'acquire':(time.monotonic_ns()-acquired)//10**6}
         if not launch or j.get('measurement', {}).get('problems'):
             for name in ('stdout.log', 'stderr.log'):
@@ -250,17 +257,22 @@ def _run_locked(client, contract_id, recipes, root, interval):
         try:
             runner_measurement.publish(root,j,observation.recover(client,root,j))
         except (OSError,Fault):
-            j['timing_ms']['recoveries'] = j['timing_ms'].get('recoveries',0)+1
-            persist(journal,j)
+            j['report_retries'] = j.get('report_retries',0)+1
             raise
         finally:
             j['timing_ms']['report'] = j['timing_ms'].get('report',0)+(time.monotonic_ns()-started)//10**6
+            persist(journal,j)
         j['phase']='delivering'
         persist(journal,j)
     if j['phase'] in ('collecting','delivering'):
         started = time.monotonic_ns()
         _drain_outbox(client,root,j,journal)
-        snap, gaps = capture_tree(client, workspace, j['execution']['id'] + ':final', j['zone'])
+        if j.get('projected') and 'measurement' in j:
+            output = runner_measurement.projected_output(root,j,fingerprint)
+            gaps = []
+        else:
+            snap, gaps = capture_tree(client, workspace, j['execution']['id'] + ':final', j['zone'])
+            output = snap['revision_id']
         logfiles = {'recipe.json': base64.b64encode(canonical(j['recipe']).encode()).decode()}
         logfiles.update({name: base64.b64encode((root / name).read_bytes()[-1024*1024:]).decode()
                     for name in ('stdout.log', 'stderr.log')})
@@ -271,7 +283,7 @@ def _run_locked(client, contract_id, recipes, root, interval):
         logs = client.call('capture_artifact', {'files': logfiles, 'zone': j['zone'],
             'capture_scope': 'stdout_stderr_tail_1MiB'}, j['execution']['id'] + ':logs:' + digest(logfiles))
         # Final snapshot may be complete while intermediate/editor history is partial.
-        args = {'execution_id': j['execution']['id'], 'output_snapshot': snap['revision_id'],
+        args = {'execution_id': j['execution']['id'], 'output_snapshot': output,
                 'logs_snapshot': logs['revision_id'], 'exit_code': j['exit_code'],
                 'execution_status': j['execution_status'], 'capture': {'scope': 'final_saved_workspace', 'missing': sorted(set(gaps + j['missing']))},
                 'unverified': ['physical behavior beyond the declared completion check'],
@@ -280,6 +292,10 @@ def _run_locked(client, contract_id, recipes, root, interval):
                 'hypothesis': j['contract']['hypothesis'], 'rationale': j['contract']['rationale']}
         if 'measurement' in j:
             args['measurement_capture'] = {k: j['measurement'][k] for k in ('plan_path', 'check_id')}
+            if j.get('projected'):
+                args['capture']['scope'] = 'measurement_projection'
+        if j.get('report_retries'):
+            args['report_retries'] = j['report_retries']
         args['timing_ms'] = dict(j.get('timing_ms',{}),deliver=(time.monotonic_ns()-started)//10**6)
         j.update(phase='submitting', finish_args=args); persist(journal, j)
     result = client.call('finish_execution', j['finish_args'], j['execution']['id'] + ':finish')
@@ -368,7 +384,11 @@ def _follow_job(client,root,j,journal,interval):
                 # Bounded local outbox: explicit gaps beyond this budget, never an unbounded copy storm.
                 pending=sum(not x.get('sent') for x in j['outbox'])
                 retained=sum(p.stat().st_size for p in (root/'outbox').rglob('*') if p.is_file() and not p.is_symlink()) if (root/'outbox').exists() else 0
-                if pending>=32 or retained>=1024**3:
+                if j.get('projected'):
+                    # A measurement owns its scratch directory only. Never transfer stray edits.
+                    if 'unexpected_projected_edit' not in j['missing']:
+                        j['missing'].append('unexpected_projected_edit')
+                elif pending>=32 or retained>=1024**3:
                     if 'local_outbox_limit' not in j['missing']: j['missing'].append('local_outbox_limit')
                 else:
                     ident=uid('sample'); folder=root/'outbox'/ident

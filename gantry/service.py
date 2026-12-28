@@ -569,7 +569,7 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
         elif command=='capture_artifact':
             refs = {ref['revision_id'] for parts in args.get('assembled_files',{}).values() for ref in parts}
         elif command in {'finish_execution','record_execution_step'}:
-            refs = {args[k] for k in ('snapshot','output_snapshot','logs_snapshot') if k in args}
+            refs = {args[k] for k in ('snapshot','output_snapshot','logs_snapshot') if isinstance(args.get(k),str)}
         elif command=='record_state_evaluation':
             require(s.get('dev_executions',{}).get(args['execution_id'],{}).get('actor')==actor['id'],
                     'scope_denied','Use this Runner’s own execution')
@@ -623,6 +623,9 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
         return e
 
     def cmd_restore_artifact(self, s, actor, a, fx, n, con):
+        if 'check_inputs' in a:
+            from .runner_delta import selection
+            return selection(self,self._dev_artifact(s,a['revision_id']),a)
         e = self._get(s, "revisions", a.get("revision_id"))
         require(e["type"] == "artifact_snapshot", "invalid_input", "Artifact snapshot required")
         if a.get("metadata_only"):

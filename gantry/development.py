@@ -362,7 +362,8 @@ class DevelopmentMixin:
         d['used_executions'] += 1
         self._dev_save(s, effects, 'dev_sessions', d); self._dev_save(s, effects, 'dev_contracts', c)
         self._dev_save(s, effects, 'dev_executions', e)
-        return {'allowed': True, 'execution': e, 'contract': c, 'timeout_seconds': d['timeout_seconds']}
+        return {'allowed': True, 'execution': e, 'contract': c, 'timeout_seconds': d['timeout_seconds'],
+                'observation_publication':1}
 
     def cmd_observe_execution(self, s, actor, a, effects, notices, con):
         d = self._dev_session(s, actor, a['session_id']); self.allowed(actor, 'record')
@@ -399,6 +400,10 @@ class DevelopmentMixin:
         e = self._owned_execution(s, actor, a['execution_id'])
         require(e['status'] in ACTIVE, 'invalid_state', 'Execution is already terminal')
         d = self._dev_get(s, 'dev_sessions', e['session_id'])
+        observed_output = isinstance(a['output_snapshot'],dict) and a['output_snapshot']['kind']=='observation'
+        if isinstance(a['output_snapshot'],dict):
+            from .runner_delta import materialize
+            a = {**a, 'output_snapshot':materialize(self,s,actor,e,d,a,effects,con)}
         before = self._dev_artifact(s, e['input_snapshot'])['data']['files']
         after = self._dev_artifact(s, a['output_snapshot'])['data']['files']
         if a.get('logs_snapshot'): self._dev_artifact(s, a['logs_snapshot'])
@@ -443,7 +448,7 @@ class DevelopmentMixin:
                     measured = json.loads(raw)
                     verdict = measured.get('verdict', 'unknown')
                     require(verdict in {'pass', 'fail', 'unknown'}, 'invalid_input', 'Invalid engineering verdict')
-                    if verdict_file in before and verdict_file not in changed:
+                    if verdict_file in before and verdict_file not in changed and not observed_output:
                         verdict = 'unknown'
                 except (KeyError, ValueError, TypeError, AttributeError, Fault):
                     ok = False; verdict = 'unknown'; reasons.append('verdict_missing_or_invalid')
@@ -454,6 +459,8 @@ class DevelopmentMixin:
                  engineering_verdict=verdict, reasons=reasons, logs_snapshot=a.get('logs_snapshot'))
         if 'timing_ms' in a:
             e['timing_ms'] = a['timing_ms']
+        if 'report_retries' in a:
+            e['report_retries'] = a['report_retries']
         if e['origin'] == 'delegated':
             row = None
             if e.get('input_state'):
