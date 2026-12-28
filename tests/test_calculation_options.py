@@ -13,7 +13,7 @@ class CalculationOptions(unittest.TestCase):
                    'initialize','propose_measurement','execute'):
         locals()[method]=getattr(fixtures.MeasurementRunnerTests,method)
 
-    def setup_calculation(self, relation='direct', factor='1', declare=True):
+    def setup_calculation(self, relation='direct', factor='1', declare=True, *, trace=True, value='12'):
         script=fixtures.PROBE+"""
 report['scope_observation']=dict(version=1,observer='calc-v1',subject_sha256=report['inputs']['fixture.json'],
     branches={'model':dict(trace_id='v1',dependencies={})},exceptions=[],counterevidence=[])
@@ -30,7 +30,7 @@ Path('result.json').write_text(json.dumps(report))
                 unit='mm',relation=relation,factor=factor,minimum='1',maximum='25',digits=3)
         plan=dict(version=1,components=[dict(id='guide',paths=['input.txt'])],checks=[check],runner_plan_scope='check')
         fixture=dict(version=1,unit='sim',assembly='A',configuration='static',exceptions=[],counterevidence=[])
-        self.snapshot=self.artifact({'probe.py':script,'input.txt':'12','plan.json':canonical(plan),
+        self.snapshot=self.artifact({'probe.py':script if trace else fixtures.PROBE,'input.txt':value,'plan.json':canonical(plan),
             'fixture.json':canonical(fixture),'notes.txt':'memo'})
         config=dict(plan_path='plan.json',plan_sha256=digest(plan),check_id='travel',
             input_coverage='declared_complete',runtime_files={sys.executable:hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest()})
@@ -44,6 +44,23 @@ Path('result.json').write_text(json.dumps(report))
 
     def options(self,**changes):
         return self.call('get_calculation_options',{**self.args,**changes})
+
+    def check_missing_trace(self, value, expected):
+        c = self.setup_calculation(trace=False, value=value)
+        e = self.execute(c)
+        self.assertEqual((e['status'],e['engineering_verdict']),('completed',expected))
+        self.assertIn('observation_step',e)
+        item, = self.call('get_development_state',{'state_id':self.state['id']})['measurement_plan']['items']
+        self.assertIn('scope_observation_missing',item['reasons'])
+        self.assertEqual(item['decision'],'hold')
+        self.assertNotEqual(self.options()['decision'],'reuse')
+        self.assertNotEqual(self.detail()['contracts'][0]['status'],'done')
+
+    def test_missing_trace_preserves_violation_without_blocking_publication(self):
+        self.check_missing_trace('12','fail')
+
+    def test_missing_trace_blocks_positive_use_without_blocking_publication(self):
+        self.check_missing_trace('9','unknown')
 
     def test_one_out_of_target_observation_can_answer_two_questions_without_a_pass(self):
         c=self.setup_calculation()

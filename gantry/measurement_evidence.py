@@ -1,6 +1,5 @@
 """Immutable Runner observations and a bounded, read-only comparison with saved inputs."""
 import hashlib
-import json
 import stat
 from .measurement_lineage import History
 
@@ -22,9 +21,8 @@ def _saved_json(service, manifest, path, limit):
     info = manifest.get(path)
     require(info and info['size'] <= limit, 'measurement_file_unavailable', 'Missing or oversized saved file')
     raw = b''.join(service.store.verified_parts(info))
-    data = json.loads(raw)
+    data = feature_provenance.strict(raw)
     require(isinstance(data, dict), 'measurement_file_invalid', 'Expected a JSON object')
-    canonical(data)
     return data
 
 
@@ -105,10 +103,15 @@ def _observation(service, row, e, c, config, manifests, context, *, checkpoint=F
     row['bindings'].update(details)
     row['check_requirement_refs'] = refs
     if row.get('scope_required'):
-        proof, flags = measurement_scope.capture_scope(check, raw_report, before, after,
-            lambda path: _saved_json(service, before, path, 16384))
-        row['scope_evidence'] = proof
-        row['capture_reasons'].extend(flags)
+        # Binding a completed measurement is distinct from attesting the
+        # environment. Keep the negative result even if a trace is missing.
+        try:
+            proof, flags = measurement_scope.capture_scope(check, raw_report, before, after,
+                lambda path: _saved_json(service, before, path, 16384))
+            row['scope_evidence'] = proof
+            row['capture_reasons'].extend(flags)
+        except (Fault,ValueError,TypeError,KeyError,IndexError,OverflowError,RecursionError,OSError,AttributeError) as exc:
+            row['capture_reasons'].append(exc.code if isinstance(exc,Fault) else 'scope_unavailable')
     if 'source_scope' in check:
         files = _EvidenceFiles(service.store)
         def read_source(path):
@@ -121,7 +124,7 @@ def _observation(service, row, e, c, config, manifests, context, *, checkpoint=F
             # A completed observation with unresolved source provenance can
             # still carry a known violation. Keep it and block any positive use.
             row['capture_reasons'].append(exc.code if isinstance(exc,Fault) else 'feature_binding_invalid')
-    if row.get('scope_required'):
+    if row.get('scope_evidence') and ('source_scope' not in check or row.get('source_proof')):
         row['unbound_geometry'] = feature_provenance.unbound(before,check)
     for key in details:
         if _unknown_binding(details[key]):
@@ -289,9 +292,8 @@ class _EvidenceFiles:
             reason = self.check(info, verify=True)
             _check(reason is None, reason)
             raw = b''.join(self.chunks[part['hash']] for part in self.store.file_parts(info))
-            data = json.loads(raw)
+            data = feature_provenance.strict(raw)
             _check(isinstance(data, dict), 'measurement_file_invalid')
-            canonical(data)
             self.json_cache[key] = data
         return self.json_cache[key]
 
@@ -537,7 +539,7 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
                             break
                     if history.partial:
                         result['partial'] = True
-            except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
+            except inspection.INVALID as exc:
                 item['reasons'].append(exc.code if isinstance(exc, Fault) else 'scope_unavailable')
         if not item['reasons'] or (available and row.get('scope_evidence')):
             reason = evidence_files.check_row(con,row,manifest)

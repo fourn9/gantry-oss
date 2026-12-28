@@ -585,9 +585,15 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
                 AND COALESCE(json_extract(body,'$.value.input_snapshot'),json_extract(body,'$.input_snapshot'))=?
                 AND COALESCE(json_extract(body,'$.value.status'),json_extract(body,'$.status'))='running'""",
                 (actor['id'],ref))
-            require(any(s['dev_executions'][key].get('deadline',0)>self.clock()
-                        and actor['id'] in s['dev_sessions'][s['dev_executions'][key]['session_id']]['actors']
-                        for key, in running),'scope_denied','Runner needs an assigned input or its own capture')
+            for key, in running:
+                e = s['dev_executions'][key]
+                d = s['dev_sessions'][e['session_id']]
+                if e.get('origin')!='delegated' or actor['id'] not in d['actors']:
+                    continue
+                if not self._delegation_stops(s,actor,d,s['dev_contracts'][e['contract_id']],e):
+                    break
+            else:
+                raise Fault('scope_denied','Runner needs an assigned input or its own capture')
 
     def cmd_capture_artifact(self, s, actor, a, fx, n, con):
         self.allowed(actor, "record"); zone = a.get("zone", "root"); self.zone_write(actor, zone)

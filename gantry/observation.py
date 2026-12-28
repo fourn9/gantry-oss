@@ -76,13 +76,10 @@ def recover(client,root,j):
 
 def bind(service,s,actor,e,snapshot):
     from .measurement_evidence import _saved_json, _observation
-    from .requirement_traceability import stale_refs
     session = service._dev_session(s,actor,e['session_id'])
     c = service._dev_get(s,'dev_contracts',e['contract_id'])
-    require(e.get('input_state') and e['status']=='running' and not e.get('observation_step')
-            and e['policy_version']==session['version'] and e['generation']==session['generation']
-            and session['recipes'].get(e['recipe'])==e['recipe_hash'] and e['deadline']>=service.clock()
-            and not service._external_blocks(s,c) and not stale_refs(s,c.get('requirement_refs',[])),
+    require(e.get('input_state') and e.get('origin')=='delegated' and not e.get('observation_step')
+            and not service._delegation_stops(s,actor,session,c,e),
             'stale_basis','Observation requires a current, delegated execution')
     source = service._dev_artifact(s,snapshot)
     require(source['zone']==session['zone'],'scope_denied','Capture must stay in the execution zone')

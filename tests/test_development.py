@@ -61,6 +61,20 @@ class DevelopmentTests(unittest.TestCase):
         with self.assertRaises(Fault) as caught: f()
         self.assertEqual(caught.exception.code, code)
 
+    def test_duplicate_verdict_keys_cannot_release_a_dependency(self):
+        c = self.propose()
+        output = self.artifact({'input.txt':'initial','result.json':'{"verdict":"fail","verdict":"pass"}'})
+        e = self.finish(self.start(c)['execution'],output_snapshot=output)
+        self.assertEqual(e['engineering_verdict'],'unknown')
+        self.assertNotEqual(self.detail()['contracts'][0]['status'],'done')
+
+    def test_unmapped_measurement_cannot_fall_back_to_label(self):
+        c = self.propose()
+        e = self.finish(self.start(c)['execution'],
+                        measurement_capture={'plan_path':'plan.json','check_id':'travel'})
+        self.assertEqual(e['engineering_verdict'],'unknown')
+        self.assertNotEqual(self.detail()['contracts'][0]['status'],'done')
+
     def test_partial_modes_and_separate_permission(self):
         self.session = self.connect('record')
         self.fault('mode_disabled', self.propose)
@@ -241,6 +255,22 @@ class DevelopmentTests(unittest.TestCase):
         self.assertIn('dependency_pending',self.start(second)['reasons'])
         self.finish(self.start(first)['execution'])
         self.assertTrue(self.start(second)['allowed'])
+
+    def test_invalidation_before_grandchild_is_collected_also_stops_continuation(self):
+        first = self.propose()
+        self.finish(self.start(first)['execution'])
+        second = self.propose({'dependencies':[first['id']]})
+        self.finish(self.start(second)['execution'])
+        last = self.propose({'dependencies':[second['id']]})
+        e = self.start(last)['execution']
+        source = next(c for c in self.detail()['contracts'] if c['id']==first['id'])
+        self.call('invalidate_submission',dict(contract_id=first['id'],version=source['version'],reason='Wrong fixture'))
+        current = next(row for row in self.detail()['executions'] if row['id']==e['id'])
+        self.assertFalse(current['continuation_allowed'])
+        self.assertIn('dependency_invalidated',current['continuation_reasons'])
+        result = self.finish(e)
+        self.assertFalse(result['valid'])
+        self.assertIn('dependency_invalidated',result['reasons'])
 
     def test_external_final_only_adapter_preserves_gaps(self):
         from gantry.runner import observe_saved_development

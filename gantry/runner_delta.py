@@ -7,7 +7,6 @@ from .artifact_parent import bound_artifact, verify_files
 from .development import in_scope
 from .model import digest, require, uid
 from .physical_evidence import measurement_check
-from .requirement_traceability import stale_refs
 
 
 def selection(core, revision, args):
@@ -45,12 +44,7 @@ def materialize(core,s,actor,e,d,a,effects,con):
     step = core._dev_get(s,'dev_steps',e['observation_step'])
     row = step['observation']
     report = row['report_path']
-    require(e['status']=='running' and c['status']=='running' and e['id']==c['attempts'][-1]
-            and e['policy_version']==d['version'] and e['generation']==d['generation']
-            and actor['id'] in d['actors'] and d['mode']=='execute'
-            and d['recipes'].get(e['recipe'])==e['recipe_hash'] and core.clock()<=e['deadline']
-            and not core._external_blocks(s,c) and not stale_refs(s,c.get('requirement_refs',[]))
-            and all(core._dependency_current(s,actor,s['dev_contracts'][dep],d) for dep in c['dependencies']),
+    require(actor['id'] in d['actors'] and not core._delegation_stops(s,actor,d,c,e),
             'stale_basis','Refresh the measurement authority before publishing')
     require(row['state_id']==e['input_state'] and row['input_snapshot']==e['input_snapshot']==c['input_snapshot']
             and s['dev_states'][e['input_state']]['snapshot']==e['input_snapshot']

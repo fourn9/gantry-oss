@@ -88,15 +88,34 @@ class NarrowRunner(unittest.TestCase):
         self.assertNotEqual(result['engineering_verdict'],'pass')
         self.assertTrue(self.call('replay')['matched'])
 
-    def test_narrow_worker_retains_no_read_authority_on_the_child(self):
-        c = self.bind()
+    def worker(self):
         token = secrets.token_hex(32)
         req = dict(member_id='limited',token_hash=token_hash(token),role='service-runner',zones=['root'],
             ledger_id=self.call('workspace_members')['ledger_id'],valid_until=self.service.clock()+100000)
         session = self.detail()['session']
         self.call('grant_workspace_member',dict(request=req,fingerprint=digest(req),
             sessions=[dict(session_id=session['id'],version=session['version'])],reason='Run this check'))
-        worker = LocalClient(self.service,token)
+        return LocalClient(self.service,token)
+
+    def test_changed_base_loses_input_reads_while_actor_is_still_a_member(self):
+        c = self.bind()
+        worker = self.worker()
+        started = worker.call('start_execution',{'contract_id':c['id'],'version':c['version']},'start')
+        self.assertTrue(started['allowed'])
+        args = {'revision_id':self.snapshot,'metadata_only':True}
+        worker.call('restore_artifact',args)
+        d = self.detail()['session']
+        self.call('advance_development',dict(session_id=d['id'],version=d['version'],
+            snapshot=self.artifact({'input.txt':'not delegated'}),reason='Replace the input',
+            capture={'scope':'new target','missing':[]},unverified=['physical test']))
+        self.assertIn('limited',self.detail()['session']['actors'])
+        with self.assertRaises(Fault) as caught:
+            worker.call('restore_artifact',args)
+        self.assertEqual(caught.exception.code,'scope_denied')
+
+    def test_narrow_worker_retains_no_read_authority_on_the_child(self):
+        c = self.bind()
+        worker = self.worker()
         result=self.execute(c,worker)
         self.assertEqual(result['status'],'completed')
         for revision in (self.snapshot,result['output_snapshot']):

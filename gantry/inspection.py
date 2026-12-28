@@ -75,7 +75,7 @@ def decide(c, e, row, label, complete):
     expects_label = bool(c['completion'].get('verdict_file'))
     reasons = []
     numeric = 'unknown'
-    if target or row:
+    if target or row or e.get('measurement_requested'):
         if not row or (target and any(row.get(k)!=v for k,v in target.items())):
             reasons.append('measurement_missing_or_mismatched')
         elif expects_label and c['completion']['verdict_file'] != row.get('report_path'):

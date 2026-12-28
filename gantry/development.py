@@ -147,12 +147,8 @@ class DevelopmentMixin:
         for e in result['executions']:
             reasons = list(blocked.get(e.get('contract_id'),[]))
             if e['status']=='running' and e['origin']=='delegated':
-                if e['generation'] != d['generation']:
-                    reasons.append('stale_basis')
-                if self.clock()>e['deadline']:
-                    reasons.append('deadline_exceeded')
-                if e['policy_version'] != d['version']:
-                    reasons.append('cancelled_or_revoked')
+                c = s['dev_contracts'][e['contract_id']]
+                reasons = self._delegation_stops(s,actor,d,c,e)
             e['continuation_allowed'] = e['status']=='running' and not reasons
             e['continuation_reasons'] = reasons
         return result
@@ -273,13 +269,49 @@ class DevelopmentMixin:
         return reasons
 
     def _dependency_current(self, s, actor, contract, session):
-        submission = contract.get('submission', {})
-        e = s.get('dev_executions',{}).get(submission.get('execution_id'), {})
-        return (contract.get('status')=='done' and contract.get('generation')==session['generation']
-                and session['recipes'].get(contract.get('recipe'))==contract.get('recipe_hash')
-                and submission.get('condition_met') and inspection.supports(self,s,e,contract)
-                and inspection.accessible(self,s,actor,e) and not inspection.conflicts(s,contract,e)
-                and not self._external_blocks(s,contract))
+        # Both dependencies and reuse receipts point to earlier submissions.
+        # Recheck the entire DAG once per reachable contract, including the
+        # source of any reused result. Never treat missing rows as satisfied.
+        pending, seen = [contract], set()
+        while pending:
+            current = pending.pop()
+            if not current or current['session_id'] != session['id']:
+                return False
+            if current['id'] in seen:
+                continue
+            seen.add(current['id'])
+            submission = current.get('submission', {})
+            e = s.get('dev_executions',{}).get(submission.get('execution_id'), {})
+            if not (current.get('status')=='done' and current.get('generation')==session['generation']
+                    and session['recipes'].get(current.get('recipe'))==current.get('recipe_hash')
+                    and submission.get('condition_met') and inspection.supports(self,s,e,current)
+                    and inspection.accessible(self,s,actor,e) and not inspection.conflicts(s,current,e)
+                    and not self._external_blocks(s,current)):
+                return False
+            deps = list(current['dependencies'])
+            if current.get('reuse_receipt'):
+                deps.append(current['reuse_receipt']['source_contract'])
+            pending.extend(s['dev_contracts'].get(dep) for dep in deps if dep not in seen)
+        return True
+
+    def _delegation_stops(self, s, actor, d, c, e):
+        """Running lease, including the conditions of the original handoff."""
+        from .requirement_traceability import stale_refs
+        reasons = self._external_blocks(s,c)
+        if stale_refs(s,c.get('requirement_refs',[])):
+            reasons.append('stale_requirements')
+        if c['status']!='running' or e['status']!='running' or e['id']!=c['attempts'][-1] or (
+                e['generation']!=d['generation'] or e['input_snapshot']!=c['input_snapshot']):
+            reasons.append('stale_basis')
+        if self.clock()>e['deadline']:
+            reasons.append('deadline_exceeded')
+        if (e['policy_version']!=d['version'] or d['mode']!='execute'
+                or d['recipes'].get(e['recipe'])!=e['recipe_hash']):
+            reasons.append('cancelled_or_revoked')
+        if any(not self._dependency_current(s,actor,s['dev_contracts'].get(dep),d)
+               for dep in c['dependencies']):
+            reasons.append('dependency_invalidated')
+        return reasons
 
     def _dev_reasons(self, s, actor, d, c):
         from .requirement_traceability import stale_refs
@@ -447,12 +479,13 @@ class DevelopmentMixin:
                 try:
                     require(after[verdict_file]['size'] <= 1024 * 1024, 'invalid_input', 'Verdict file too large')
                     raw = b''.join(self.store.verified_parts(after[verdict_file]))
-                    measured = json.loads(raw)
+                    from .feature_provenance import strict
+                    measured = strict(raw)
                     verdict = measured.get('verdict', 'unknown')
                     require(verdict in {'pass', 'fail', 'unknown'}, 'invalid_input', 'Invalid engineering verdict')
                     if verdict_file in before and verdict_file not in changed and not observed_output:
                         verdict = 'unknown'
-                except (KeyError, ValueError, TypeError, AttributeError, Fault):
+                except inspection.INVALID:
                     ok = False; verdict = 'unknown'; reasons.append('verdict_missing_or_invalid')
             if a['execution_status'] != 'completed': ok = False
         e.update(status=a['execution_status'], output_snapshot=a['output_snapshot'], exit_code=a['exit_code'],
@@ -465,6 +498,8 @@ class DevelopmentMixin:
             e['report_retries'] = a['report_retries']
         if e['origin'] == 'delegated':
             row = None
+            if a.get('measurement_capture'):
+                e['measurement_requested'] = True
             if e.get('input_state'):
                 from .measurement_evidence import record_measurement
                 row = record_measurement(self,s,actor,effects,con,e,c,d,a.get('measurement_capture'))
@@ -514,7 +549,7 @@ class DevelopmentMixin:
         require(c['version'] == a['version'], 'stale_basis', 'Contract changed')
         reasons = [r for r in self._dev_reasons(s, actor, d, c) if r not in {'budget_exhausted', 'resource_unavailable', 'conflict'}]
         if reasons: return {'reused': False, 'reasons': reasons}
-        if c.get('draft_binding'):
+        if c.get('draft_binding') or c.get('inspection_target'):
             return {'reused': False, 'reasons': ['measurement_execution_required']}
         from .measurement_evidence import recorded_measurement_recipe
         if recorded_measurement_recipe(con, d['id'], c['recipe_hash']):
@@ -525,7 +560,9 @@ class DevelopmentMixin:
             if prior['id'] == c['id'] or prior['session_id'] != c['session_id'] or prior['status'] != 'done': continue
             if any(prior.get(k) != c.get(k) for k in fields): continue
             submission = prior.get('submission', {})
-            if not submission.get('valid') or not submission.get('condition_met'): continue
+            if (prior.get('inspection_target') or prior.get('draft_binding') or
+                    not self._dependency_current(s, actor, prior, d)):
+                continue
             try:
                 artifact = self._dev_artifact(s, submission['snapshot'])
                 for info in artifact['data']['files'].values():

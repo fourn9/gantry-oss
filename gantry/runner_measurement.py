@@ -4,11 +4,11 @@ The trusted local operation can access its OS account. Project file dependencies
 are the operator's declared scope, not syscall tracing or a sandbox guarantee.
 """
 import hashlib
-import json
 from pathlib import Path
 import tempfile
 
 from .development import in_scope
+from .feature_provenance import strict
 from .model import canonical, digest, Fault, require
 from .physical_evidence import evaluate, measurement_check, scoped_measurement_plan
 from .physical_execution import read, write_evidence_file
@@ -54,8 +54,7 @@ def prepare(root, journal, manifest):
         raw = read(workspace, name, 1024**2)
         require(_hash(raw) == manifest.get(name, {}).get('hash') == definition['plan_sha256'], 'plan_changed',
                 'Frozen measurement plan differs from the approved digest')
-        plan = json.loads(raw)
-        canonical(plan)
+        plan = strict(raw)
         check = measurement_check(plan, definition['check_id'], name)
         scoped = scoped_measurement_plan(plan, check)
         if scoped is not None:
@@ -105,9 +104,8 @@ def collect(root, journal):
         _runtime_hashes(journal['recipe']['measurement'])
         report = record['report_path']
         raw = read(scratch, report, 1024**2)
-        output = json.loads(raw)
-        canonical(output)
-        plan = json.loads(read(scratch, record['plan_path'], 1024**2))
+        output = strict(raw)
+        plan = strict(read(scratch, record['plan_path'], 1024**2))
         check = next(c for c in plan['checks'] if isinstance(c, dict) and c.get('id') == record['check_id'])
         evaluation = evaluate(check, output, record['inputs'])
         require(evaluation['status'] in ('pass', 'fail'), 'measurement_unknown', ', '.join(evaluation['reasons']))

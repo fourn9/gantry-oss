@@ -71,6 +71,16 @@ class MeasurementRunnerTests(unittest.TestCase):
     def execute(self, contract, client=None):
         return run_contract(client or self.client, contract['id'], {'test': self.recipe}, self.root/'runs', .04)
 
+    def test_ambiguous_numbers_are_not_checkpointed_or_blocked_in_registration(self):
+        contract = self.bind(script=PROBE + """
+raw = Path('result.json').read_text()
+Path('result.json').write_text(raw.replace('"value": 12','"value": 12, "value": 8'))
+""")
+        e = self.execute(contract)
+        self.assertEqual(e['engineering_verdict'],'unknown')
+        self.assertNotIn('observation_step',e)
+        self.assertNotEqual(self.detail()['contracts'][0]['status'],'done')
+
     def test_project_inputs_and_capture_fresh_observation_once_across_lost_finish_ack(self):
         contract = self.bind()
         real = self.client
