@@ -6,7 +6,6 @@ import re
 
 from .model import canonical, digest, require
 from .store import Store
-from .integrations.bundle import pointer
 from .physical_evidence import evaluate
 
 
@@ -87,10 +86,17 @@ def project(raw, spec):
         obj = strict(raw)
         verify(isinstance(obj,dict) and obj.get('units')==spec['unit'] and obj.get('frame')==spec['frame'],
                'source_frame_or_unit_changed')
-        verify(isinstance(sel,str) and sel.startswith('/') and not re.search('~(?![01])',sel))
-        hit = pointer(obj,sel)
-        verify(hit.get('value') is not None,'feature_source_missing')
-        return {**base,'value':hit['value']}
+        verify(isinstance(sel,str) and len(sel)<=1000 and sel.startswith('/') and not re.search('~(?![01])',sel))
+        for segment in sel.split('/')[1:]:
+            key = segment.replace('~1','/').replace('~0','~')
+            if isinstance(obj,list):
+                verify(re.fullmatch('0|[1-9][0-9]{0,8}',key) and int(key)<len(obj),'feature_source_missing')
+                obj = obj[int(key)]
+            else:
+                verify(isinstance(obj,dict) and key in obj,'feature_source_missing')
+                obj = obj[key]
+        verify(obj is not None,'feature_source_missing')
+        return {**base,'value':obj}
     verify(spec['extractor']=='stl-xy-loops-v1','extractor_unavailable')
     verify(isinstance(sel,list) and 0<len(sel)<=32)
     rings = _loops(raw)
