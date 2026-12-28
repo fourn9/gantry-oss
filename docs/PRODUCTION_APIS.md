@@ -1,6 +1,6 @@
 # Engineering and Platform APIs
 
-[Use fast candidate checks from a local project or Engineering API client](EXTERNAL_AGENT_PROGRESS.md).
+[Check a draft from a local project or Engineering API client](EXTERNAL_AGENT_PROGRESS.md).
 
 See [Engineering briefs and physical evidence](ENGINEERING_BRIEF.md) for versioned measurement decisions, delta reads and guarded handoffs.
 

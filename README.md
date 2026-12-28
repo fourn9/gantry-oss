@@ -28,7 +28,7 @@ flowchart LR
 
 ### Connect an engineering agent or build a custom application
 
-[Use fast candidate checks from a local project or Engineering API client](docs/EXTERNAL_AGENT_PROGRESS.md).
+[Check a draft from a local project or Engineering API client](docs/EXTERNAL_AGENT_PROGRESS.md).
 
 The [Engineering and Platform APIs](docs/PRODUCTION_APIS.md) share one ledger. An engineering agent can inspect the versions behind a change and request a check. Your application can connect its own tools, inspection stations and test runners. In Studio, **Production** follows individual units from assembly through investigation, reinspection and process changes.
 

@@ -1,4 +1,6 @@
-# Fast candidate checks for external agents
+# Checking a draft with an external agent
+
+These operations are available in this source revision. Follow the [source setup](../README.md#connect-your-local-agent) and check which tools your installed version and credentials expose.
 
 A Claude, Codex or custom client can choose normal file operations, check a saved candidate, or combine small edits with a check. These calls do not start a model, choose a design, share it or adopt it. Clients decide when to reason about evidence. Delivery and unchanged polling alone trigger no learning or replanning in Gantry.
 

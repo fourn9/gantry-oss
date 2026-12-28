@@ -602,6 +602,9 @@
           "minLength": 1,
           "type": "string"
         },
+        "request_measurement": {
+          "type": "boolean"
+        },
         "requested_by_bot": {
           "minLength": 1,
           "type": "string"
@@ -1192,6 +1195,9 @@
           "type": "object"
         },
         "before_action": {
+          "type": "boolean"
+        },
+        "before_measurement": {
           "type": "boolean"
         },
         "fence": {
@@ -3260,6 +3266,44 @@
         "basis": {
           "type": "object"
         },
+        "candidate_check": {
+          "additionalProperties": false,
+          "properties": {
+            "inputs": {
+              "items": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array"
+            },
+            "progress_path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "recipe": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "verdict_file": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "recipe",
+            "inputs",
+            "verdict_file"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "intent": {
           "type": "object"
         },
@@ -5074,6 +5118,9 @@
         "basis": {
           "type": "object"
         },
+        "dispatch_only": {
+          "type": "boolean"
+        },
         "fence": {
           "minLength": 1,
           "type": "string"
@@ -5139,6 +5186,9 @@
                       "integrate",
                       "report"
                     ]
+                  },
+                  "request_measurement": {
+                    "type": "boolean"
                   },
                   "requirement_refs": {
                     "items": {
@@ -6193,8 +6243,36 @@
       "type": "object"
     }
   },
+  "get_engineering_check_result": {
+    "description": "Read the exact proposed, pending, failed, invalid, stale or completed draft check with its evidence. Submission remains separate.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "contract_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "if_result_basis": {
+          "maxLength": 64,
+          "minLength": 64,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "contract_id"
+      ],
+      "type": "object"
+    }
+  },
   "get_engineering_context": {
-    "description": "Set purpose to plan, verify or handoff for strict per-measurement decisions, missing evidence and waits. Omit for legacy context.",
+    "description": "Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.",
     "schema": {
       "additionalProperties": false,
       "properties": {
@@ -6208,6 +6286,11 @@
         },
         "intent": {
           "type": "object"
+        },
+        "progress_path": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
         },
         "purpose": {
           "enum": [
@@ -6227,6 +6310,34 @@
         },
         "with_cursor": {
           "type": "boolean"
+        }
+      },
+      "required": [
+        "state_id"
+      ],
+      "type": "object"
+    }
+  },
+  "get_engineering_work": {
+    "description": "Read editable inputs, exact basis and draft actions. With a pinned plan, compute common steps, conditional designs, least-cost coverage, sizing and consultation value. Requires an owner-approved candidate check.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "if_work_basis": {
+          "maxLength": 64,
+          "minLength": 64,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
         }
       },
       "required": [
@@ -8394,6 +8505,66 @@
       "required": [
         "task_id",
         "fence"
+      ],
+      "type": "object"
+    }
+  },
+  "prepare_engineering_candidate": {
+    "description": "Save 1\u20134 complete text replacements from get_engineering_work and request one offline check on the result. Never selects or approves the change.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "edits": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              "path": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "rationale": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "work_basis": {
+          "maxLength": 64,
+          "minLength": 64,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_id",
+        "work_basis",
+        "rationale",
+        "edits"
       ],
       "type": "object"
     }
@@ -11384,6 +11555,11 @@
         "intent": {
           "type": "object"
         },
+        "progress_path": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
         "task_id": {
           "minLength": 1,
           "type": "string"
@@ -11987,6 +12163,41 @@
         "process_change_id",
         "state_id",
         "verdict_file"
+      ],
+      "type": "object"
+    }
+  },
+  "request_saved_engineering_check": {
+    "description": "Ask the independent Runner to check this saved change head using its exact get_engineering_work basis. No edits.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "rationale": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "work_basis": {
+          "maxLength": 64,
+          "minLength": 64,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_id",
+        "work_basis",
+        "rationale"
       ],
       "type": "object"
     }
