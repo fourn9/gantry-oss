@@ -90,9 +90,11 @@ def view(core,s,actor,a):
         spans = list(records_for(s.get('dev_work_spans',{}),'state_id',state['id']))
     for sid in set(states) | {item['state_id'] for item in spans}:
         core._continuity_state(s,actor,sid)
-    imports = []
+    from .tool_attempts import trace
+    imports, external = [],[]
     for sid in states:
         current = s['dev_states'][sid]
+        external.extend(trace(core,s,actor,current))
         sources = current['context']['environment'].get('external_sources',{})
         if not isinstance(sources,dict):
             continue
@@ -130,5 +132,6 @@ def view(core,s,actor,a):
                 attempts=attempts[offset:offset+limit],spans=spans[offset:offset+limit],
                 states=states[offset:offset+limit],as_of_seq=s['seq'],
                 imports=imports[offset:offset+limit],calculations=calculations[offset:offset+limit],
-                next_offset=offset+limit if offset+limit<max(len(states),len(attempts),len(spans),len(imports),len(calculations)) else None,
+                external_attempts=external[offset:offset+limit],
+                next_offset=offset+limit if offset+limit<max(map(len,(states,attempts,spans,imports,calculations,external))) else None,
                 timing_scope='Per-attempt durations are worker-reported. They overlap Ledger spans and must not be added.')

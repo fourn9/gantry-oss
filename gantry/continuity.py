@@ -195,6 +195,9 @@ class ContinuityMixin:
         state = self._save_state(s, fx, n, d, a['snapshot'], [previous['id']], base['hierarchy'],
             context, a['summary'], a['capture'], a['unfinished'], a['work_status'],
             change_id=change['id'], rationale=a['rationale'], changed_paths=changed, work_ids=a.get('work_ids', []))
+        if 'external_run' in a:
+            from .tool_attempts import save_run
+            save_run(self,s,actor,fx,state,a['external_run'])
         change.update(head=state['id'], version=change['version']+1, sharing='local', status=a['work_status'])
         change['checkpoints'].append(state['id']); self._dev_save(s, fx, 'dev_changes', change)
         return {'state': state, 'change': change}

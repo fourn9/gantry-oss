@@ -10,7 +10,7 @@ from .bundle import read_bundle, read_file
 from .transport import parse_json
 
 
-def publish(client,state_id,change_id,version,bundle_path,key, *, object_id=None, job_id=None):
+def publish(client,state_id,change_id,version,bundle_path,key, *, object_id=None, job_id=None, attempts=None):
     bundle=read_bundle(bundle_path); manifest=bundle['manifest']
     source_id = manifest['source_id'] if object_id is None else object_id
     binding = {}
@@ -23,6 +23,10 @@ def publish(client,state_id,change_id,version,bundle_path,key, *, object_id=None
                        content_sha256=digest(manifest['files']))
         safe_payload(binding)
         fingerprint = digest([fingerprint,binding])
+    if attempts is not None:
+        from ..tool_attempts import checked
+        require(binding,'invalid_input','External attempts need a stable object and job')
+        fingerprint = digest([fingerprint,checked(attempts)])
     journal=Path(bundle_path)/('publication-'+digest([getattr(client,'url','local'),key])+'.json')
     if journal.exists():
         saved=parse_json(read_file(journal.parent,journal.name))
@@ -86,6 +90,10 @@ def publish(client,state_id,change_id,version,bundle_path,key, *, object_id=None
         'rationale':'Preserve original bytes and explicit requirement links for review; no physical pass inferred',
         'unfinished':state['unfinished'],'work_status':'paused','context':context,
         'capture':{'scope':'selected_external_source','missing':manifest['missing']}}
+    if binding:
+        arguments['external_run'] = dict(object_id=object_id,job_id=job_id)
+        if attempts is not None:
+            arguments['external_run']['attempts'] = attempts
     saved={'fingerprint':fingerprint,'arguments':arguments}
     try:
         import os

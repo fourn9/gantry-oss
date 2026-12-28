@@ -90,14 +90,20 @@ class PlatformMixin(ToolInputsMixin):
         source_id = tool_key(a)
         key = revision_key(source_id,a['revision'])
         head = s.get('tool_heads',{}).get(source_id,{})
-        data = {k:v for k,v in a.items() if k not in {'basis','intent','files','job_id'}}
+        data = {k:v for k,v in a.items() if k not in {'basis','intent','files','job_id','attempts'}}
         safe_payload(data)
         job = None
+        attempts = {}
+        if 'attempts' in a:
+            from .tool_attempts import checked
+            require('job_id' in a,'invalid_input','Name the tool job for these attempts')
+            attempts['attempts'] = checked(a['attempts'])
         if 'job_id' in a:
             jid = job_key(source_id,a['job_id'])
             safe_payload({'job_id':a['job_id']})
             job = s.get('tool_import_jobs',{}).get(jid)
-            require(not job or job['revision_id']==key, 'conflict','Import job already bound to another revision')
+            require(not job or (job['revision_id']==key and job.get('attempts')==a.get('attempts')),
+                    'conflict','Import job already bound to another revision or attempt history')
         require(a['revision'].strip(), 'invalid_input','A native revision is required')
         existing = s.get('tool_revisions',{}).get(key)
         fingerprint = digest([actor['id'],data,a['files']])
@@ -117,5 +123,5 @@ class PlatformMixin(ToolInputsMixin):
             return row
         if not job:
             job = self._dev_save(s,fx,'tool_import_jobs',dict(id=jid,job_id=a['job_id'],actor=actor['id'],
-                project_id=a['project_id'],subject_id=source_id,revision_id=key,created_seq=s['seq']+1))
+                project_id=a['project_id'],subject_id=source_id,revision_id=key,created_seq=s['seq']+1,**attempts))
         return {**row,'import_job':job}

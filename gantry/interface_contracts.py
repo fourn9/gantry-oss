@@ -3,6 +3,7 @@ from .development_contracts import MEASUREMENT
 from .contracts import CONTRACTS, register, ENGINEERING_BASIS, ENGINEERING_PURPOSE
 from .production_contracts import ID, NULL_ID, TEXT, PROJECT, PAGE, fields, items
 from .candidate_guard import BASIS, EDITS
+from .tool_attempts import ATTEMPTS
 
 register('describe_api', {'surface':{'enum':['engineering','platform']},'operation':ID}, ['surface'],
          'List operations within the credential ceiling or retrieve a single input contract. Object access is checked separately.')
@@ -31,7 +32,7 @@ TOOL = {**PROJECT, 'source':ID, 'object_id':ID}
 upload = CONTRACTS['upload_project_files']['schema']['properties']
 REVISION = {**TOOL,'revision':ID,'expected_revision':NULL_ID,'summary':TEXT,
             'category':upload['category'],'files':upload['files']}
-register('submit_tool_revision', {**REVISION,'job_id':ID}, REVISION,
+register('submit_tool_revision', {**REVISION,'job_id':ID,'attempts':ATTEMPTS}, REVISION,
          'Import a full saved source revision with expected predecessor and exact file bytes. No automatic selection.')
 register('get_tool_revision', {**TOOL,'revision':ID,'job_id':ID}, TOOL,
          'Resolve an immutable customer-tool revision or its latest imported version to a project snapshot.')

@@ -2,6 +2,7 @@
 from .contracts import register, S, I, O, A, ENGINEERING_BASIS
 from .development_contracts import CAPTURE
 from .requirement_traceability import REFS
+from .tool_attempts import EXTERNAL_RUN
 
 NODE = {'type': 'object', 'properties': {'id': S, 'parent': S, 'title': S,
     'kind': S, 'paths': A, 'editable': {'type': 'boolean'}, 'external_uri': S},
@@ -22,7 +23,7 @@ register('begin_change', {'state_id': S, 'title': S, 'purpose': S, 'write_scope'
     'dependencies': A, 'assignee': S, 'requirement_refs': REFS}, ['state_id', 'title', 'purpose', 'write_scope', 'dependencies', 'assignee'])
 register('checkpoint_change', {'change_id': S, 'version': I, 'snapshot': S,
     'summary': S, 'rationale': S, 'unfinished': A, 'work_status': WORK,
-    'capture': CAPTURE, 'context': CONTEXT, 'work_ids': A, 'engineering_review': S},
+    'capture': CAPTURE, 'context': CONTEXT, 'work_ids': A, 'engineering_review': S,'external_run':EXTERNAL_RUN},
     ['change_id', 'version', 'snapshot', 'summary', 'rationale', 'unfinished', 'work_status', 'capture'])
 register('share_change', {'change_id': S, 'version': I, 'engineering_basis':ENGINEERING_BASIS}, ['change_id', 'version'])
 register('integrate_changes', {'state_id': S, 'changes': {'type': 'array', 'minItems': 1,
