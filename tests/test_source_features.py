@@ -82,18 +82,45 @@ class ProjectionTests(unittest.TestCase):
 
 
 class PlanarLoops(unittest.TestCase):
-    def test_keep_coordinates_and_reject_unclosed_or_ambiguous_geometry(self):
-        from gantry.feature_provenance import project
-        corners = [(0,0,0),(1,0,0),(1,1,0),(0,1,0)]
-        nodes = corners+[(x,y,1) for x,y,z in corners]
-        faces = [(0,2,1),(0,3,2),(4,5,6),(4,6,7)]
+    spec = dict(source='shape.stl',projection='xy.json',feature='loop',extractor='stl-xy-loops-v1',
+                selector=[[-1,-1,2,2]],unit='mm',frame='base',precision='exact')
+
+    def mesh(self, *, opening=True, reverse=False):
+        square = [(-3,-3),(4,-3),(4,4),(-3,4)]
+        if opening:
+            square += [(0,0),(1,0),(1,1),(0,1)]
+        nodes = [(x,y,z) for z in (0,1) for x,y in square]
+        n = len(square)
+        sides, floor = [], []
         for i in range(4):
             j = (i+1)%4
-            faces.extend([(i,j,j+4),(i,j+4,i+4)])
-        mesh = ''.join('vertex %d %d %d\n'%nodes[k] for f in faces for k in f).encode()
-        spec = dict(source='shape.stl',projection='xy.json',feature='loop',extractor='stl-xy-loops-v1',
-                    selector=[[-1,-1,2,2]],unit='mm',frame='base',precision='exact')
-        self.assertEqual(project(mesh,spec)['holes'][0]['center'],[.5,.5])
-        for raw,opts in ((mesh[:-30],{}),(mesh,dict(selector=spec['selector']*2)),(mesh,dict(precision='guess'))):
+            sides.extend([(i,j,j+n),(i,j+n,i+n)])
+            if opening:
+                sides.extend([(4+j,4+i,4+i+n),(4+j,4+i+n,4+j+n)])
+                floor.extend([(i,i+4,j+4),(i,j+4,j)])
+        if not opening:
+            floor = [(0,2,1),(0,3,2)]
+        faces = sides + floor + [(c+n,b+n,a+n) for a,b,c in floor]
+        rows = ['solid plate']
+        for tri in faces:
+            rows.extend(['facet normal 0 0 0','outer loop'])
+            rows.extend('vertex %d %d %d'%nodes[k] for k in (tri[::-1] if reverse else tri))
+            rows.extend(['endloop','endfacet'])
+        return ('\n'.join(rows)+'\nendsolid plate\n').encode()
+
+    def test_keep_coordinates_and_reject_unclosed_or_ambiguous_geometry(self):
+        from gantry.feature_provenance import project
+        mesh = self.mesh()
+        self.assertEqual(project(mesh,self.spec)['holes'][0]['center'],[.5,.5])
+        for raw,opts in ((mesh[:-30],{}),(mesh,dict(selector=self.spec['selector']*2)),
+                         (mesh,dict(precision='guess'))):
             with self.assertRaises(Fault):
-                project(raw,{**spec,**opts})
+                project(raw,{**self.spec,**opts})
+
+    def test_solid_perimeter_is_not_a_bore_and_inverted_material_is_not_equivalent(self):
+        from gantry.feature_provenance import project
+        for reason,raw,box in [('solid',self.mesh(opening=False),[[-4,-4,5,5]]),
+                               ('inverted',self.mesh(reverse=True),self.spec['selector']),
+                               ('malformed',self.mesh().replace(b'endloop',b''),self.spec['selector'])]:
+            with self.subTest(reason=reason), self.assertRaises(Fault):
+                project(raw,dict(self.spec,selector=box))

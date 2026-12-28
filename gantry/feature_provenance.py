@@ -23,56 +23,99 @@ def strict(raw):
     return obj
 
 
-def _loops(raw):
-    """Only two-level closed ASCII STL extrusions with vertical polygon walls."""
-    from collections import defaultdict
+def _triangles(raw):
+    """Read one finite ASCII solid. Face winding, not stale normal hints, defines material."""
     verify(len(raw)<=2**20,'feature_source_too_large')
-    levels, edges, walls = set(),set(),defaultdict(set)
-    vertices = []
-    count = 0
-    for line in raw.decode('ascii').splitlines():
-        fields = line.split()
-        if not fields:
-            continue
-        if fields[0]!='vertex':
-            verify(fields[0] in ('solid','endsolid','facet','outer','endloop','endfacet'))
-            continue
-        verify(len(fields)==4)
-        point = tuple(map(float,fields[1:]))
-        verify(all(math.isfinite(n) and abs(n)<1e9 for n in point))
-        levels.add(point[2])
-        vertices.append(point)
-        if len(vertices)<3:
-            continue
-        count += 1
-        verify(count<=8000 and len(set(vertices))==3 and len(levels)<=2)
-        for a,b in zip(vertices,vertices[1:]+vertices[:1]):
+    lines = (line.split() for line in raw.decode('ascii').splitlines() if line.strip())
+    verify(next(lines,[])[:1]==['solid'])
+    for count in range(8001):
+        row = next(lines,[])
+        if row[:1]==['endsolid']:
+            verify(count and next(lines,None) is None)
+            return
+        verify(len(row)==5 and row[:2]==['facet','normal'] and all(math.isfinite(float(v)) for v in row[2:]))
+        verify(next(lines,[])==['outer','loop'])
+        vertices = []
+        for _ in range(3):
+            fields = next(lines,[])
+            verify(len(fields)==4 and fields[0]=='vertex')
+            point = tuple(map(float,fields[1:]))
+            verify(all(math.isfinite(n) and abs(n)<1e9 for n in point))
+            vertices.append(point)
+        verify(len(set(vertices))==3 and next(lines,[])==['endloop'] and next(lines,[])==['endfacet'])
+        yield vertices
+    verify(False,'feature_source_too_large')
+
+
+def _turn(a,b,c):
+    return (b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1])
+
+
+def _convex_edges(points):
+    # An unordered set of vertices alone cannot distinguish two topologies.
+    # Require one strictly convex ring so the projection is unambiguous.
+    def half(seq):
+        part = []
+        for p in seq:
+            while len(part)>1 and _turn(part[-2],part[-1],p)<=0:
+                part.pop()
+            part.append(p)
+        return part[:-1]
+    hull = half(points)+half(reversed(points))
+    verify(len(hull)==len(points) and len(hull)>=3)
+    return set(zip(hull,hull[1:]+hull[:1]))
+
+
+def _loops(raw):
+    """One convex, two-level plate with disjoint vertical convex openings only."""
+    triangles = list(_triangles(raw))
+    levels = {p[2] for face in triangles for p in face}
+    verify(len(levels)==2)
+    high = max(levels)
+    edges, upper, lower = set(),set(),set()
+    for face in triangles:
+        wall = len({p[2] for p in face})==2
+        if wall:
+            verify(len({p[:2] for p in face})==2)
+        else:
+            verify(_turn(*face) * (1 if face[0][2]==high else -1)>0)
+        for a,b in zip(face,face[1:]+face[:1]):
             verify((a,b) not in edges)
             edges.add((a,b))
-        if len({v[2] for v in vertices})==2:
-            ends = {v[:2] for v in vertices}
-            verify(len(ends)==2)
-            a,b = ends
-            walls[a].add(b)
-            walls[b].add(a)
-        vertices.clear()
-    verify(not vertices and len(levels)==2 and walls and all((b,a) in edges for a,b in edges))
-    verify(all(len(v)==2 for v in walls.values()))
-    unseen = set(walls)
-    loops = []
-    while unseen:
-        todo = [unseen.pop()]
-        points = []
-        while todo:
-            p = todo.pop()
-            points.append(p)
-            for q in walls[p]:
-                if q in unseen:
-                    unseen.remove(q)
-                    todo.append(q)
-        verify(len(points)>=3 and len(loops)<128)
-        loops.append(sorted(points))
-    return loops
+            if wall and a[2]==b[2]:
+                if a[2]==high:
+                    upper.add((b[:2],a[:2]))
+                else:
+                    lower.add((a[:2],b[:2]))
+    verify(upper and upper==lower and all((b,a) in edges for a,b in edges))
+    following = dict(upper)
+    verify(len(following)==len(upper)==len(set(following.values())))
+    outside, holes, boxes = None, [], []
+    while following:
+        start = current = next(iter(following))
+        ring = set()
+        while True:
+            verify(current in following)
+            dest = following.pop(current)
+            ring.add((current,dest))
+            current = dest
+            if current==start:
+                break
+        points = sorted(a for a,b in ring)
+        convex = _convex_edges(points)
+        if convex==ring:
+            verify(outside is None and len(points)<=256)
+            outside = convex
+        else:
+            verify(len(holes)<128 and convex=={(b,a) for a,b in ring})
+            x,y = zip(*points)
+            # Conservatively decline overlapping opening envelopes.
+            box = min(x),min(y),max(x),max(y)
+            verify(all(box[0]>r or box[2]<l or box[1]>t or box[3]<b for l,b,r,t in boxes))
+            boxes.append(box)
+            holes.append(points)
+    verify(outside and holes and all(_turn(a,b,p)>0 for a,b in outside for h in holes for p in h))
+    return holes
 
 
 def project(raw, spec):
