@@ -357,6 +357,8 @@ class DevelopmentMixin:
              'generation': d['generation'], 'origin': 'delegated', 'actor': actor['id'], 'status': 'running',
              'started_at': self.clock(), 'deadline': self.clock() + d['timeout_seconds'] * 1000,
              'policy_version': d['version'], 'recipe': c['recipe'], 'recipe_hash': c['recipe_hash']}
+        from .engineering_brief import authority
+        e['runner_authority'] = authority(s,actor,d)
         if c.get('input_state'): e['input_state'] = c['input_state']
         c['status'] = 'running'; c['attempts'].append(e['id']); c['version'] += 1
         d['used_executions'] += 1

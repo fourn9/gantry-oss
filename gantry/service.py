@@ -63,7 +63,7 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
         self.clock = clock or (lambda: time.time_ns() // 1000000)
 
     READS |= {'get_validation_plan', 'get_evidence_view', 'query_evidence', 'read_artifact_batch', 'list_artifact_files'}
-    READS |= {'workspace_members','get_change_trace'}
+    READS |= {'workspace_members','get_change_trace','get_calculation_options'}
     READS |= {'get_engineering_work', 'get_engineering_check_result'}
     READS |= {'get_crew_setup', 'list_crew_setups', 'get_crew_setup_control'}
     READS |= {'studio_library','studio_related','studio_context','studio_overview', 'studio_work', 'studio_inbox', 'studio_team', 'list_bot_handoffs', 'get_onboarding', 'list_onboardings'}

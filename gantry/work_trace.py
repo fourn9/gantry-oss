@@ -114,12 +114,15 @@ def view(core,s,actor,a):
             item['observation_snapshot'] = step['snapshot']
             item.update({k:row[k] for k in ('job_id','plan_path','check_id','report_sha256','plan_sha256')})
         attempts.append(item)
+    calculations = [r for r in records_for(s.get('calculation_comparisons',{}),'session_id',session['id'])
+                    if r['state_id'] in ids]
+    calculations.sort(key=lambda r:r['created_seq'])
     spans.sort(key=lambda x:x['created_seq'])
     attempts.sort(key=lambda x:(x['started_at'],x['id']))
     offset,limit = a.get('offset',0),a.get('limit',20)
     return dict(session_id=session['id'],times=times(spans),
                 attempts=attempts[offset:offset+limit],spans=spans[offset:offset+limit],
                 states=states[offset:offset+limit],as_of_seq=s['seq'],
-                imports=imports[offset:offset+limit],
-                next_offset=offset+limit if offset+limit<max(len(states),len(attempts),len(spans),len(imports)) else None,
+                imports=imports[offset:offset+limit],calculations=calculations[offset:offset+limit],
+                next_offset=offset+limit if offset+limit<max(len(states),len(attempts),len(spans),len(imports),len(calculations)) else None,
                 timing_scope='Per-attempt durations are worker-reported. They overlap Ledger spans and must not be added.')

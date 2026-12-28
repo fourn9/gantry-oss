@@ -158,3 +158,11 @@ class EngineeringMixin:
     def cmd_get_change_trace(self,s,actor,a,fx,n,con):
         from .work_trace import view
         return view(self,s,actor,a)
+
+    def cmd_get_calculation_options(self,s,actor,a,fx,n,con):
+        from .calculation import options
+        return options(self,s,actor,a,con)
+
+    def cmd_record_calculation_comparison(self,s,actor,a,fx,n,con):
+        from .calculation import record
+        return record(self,s,actor,a,fx,con)

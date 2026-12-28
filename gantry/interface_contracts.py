@@ -48,3 +48,11 @@ register('record_work_phase', {'change_id':ID,'state_id':ID,'action':{'enum':lis
          'Start a phase with optional parent or use its span_id to pause, resume, finish or abort.')
 register('get_change_trace', {'state_id':ID,'change_id':ID,'limit':PAGE['limit'],'offset':PAGE['after']},[],
          'Read recorded intervals and observation references for exactly one change or one state.')
+
+GOAL = fields({'id':ID,'value':ID,'unit':ID,'tolerance':ID})
+CALCULATION = {'state_id':ID,'plan_path':TEXT,'check_id':ID,'recipe':ID,'goals':items(GOAL,1,16)}
+OPTIONS = {**CALCULATION,'strategy':{'enum':['combined','history','formula','fresh']}}
+register('get_calculation_options', OPTIONS, CALCULATION,
+         'Compare goals for one declared pure calculation. Estimates are unverified and do not replace a required check.')
+register('record_calculation_comparison', {**OPTIONS,'if_fingerprint':ID}, [*CALCULATION,'if_fingerprint'],
+         'Recheck the exact calculation basis and save target comparisons without approval, adoption or execution.')

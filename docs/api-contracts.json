@@ -6203,6 +6203,93 @@
       "type": "object"
     }
   },
+  "get_calculation_options": {
+    "description": "Compare goals for one declared pure calculation. Estimates are unverified and do not replace a required check.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "check_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "goals": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tolerance": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "unit": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "value",
+              "unit",
+              "tolerance"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "plan_path": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recipe": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "combined",
+            "history",
+            "formula",
+            "fresh"
+          ]
+        }
+      },
+      "required": [
+        "state_id",
+        "plan_path",
+        "check_id",
+        "recipe",
+        "goals"
+      ],
+      "type": "object"
+    }
+  },
   "get_change_review": {
     "description": "get change review",
     "schema": {
@@ -10968,6 +11055,99 @@
         "evidence",
         "paths",
         "assessment"
+      ],
+      "type": "object"
+    }
+  },
+  "record_calculation_comparison": {
+    "description": "Recheck the exact calculation basis and save target comparisons without approval, adoption or execution.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "check_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "goals": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tolerance": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "unit": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "value",
+              "unit",
+              "tolerance"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "if_fingerprint": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "plan_path": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recipe": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "combined",
+            "history",
+            "formula",
+            "fresh"
+          ]
+        }
+      },
+      "required": [
+        "state_id",
+        "plan_path",
+        "check_id",
+        "recipe",
+        "goals",
+        "if_fingerprint"
       ],
       "type": "object"
     }
