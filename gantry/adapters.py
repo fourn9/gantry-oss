@@ -93,8 +93,9 @@ def artifact_file_parts(client, revision_id, name, info):
     require(size == info["size"] and whole.hexdigest() == info["hash"], "integrity_error", "Downloaded complete file mismatch")
 
 
-def restore_files(client, revision_id, destination, cache_dir=None):
-    result = client.call("restore_artifact", {"revision_id": revision_id, "metadata_only": True})
+def restore_files(client, revision_id, destination, cache_dir=None, *, selected=None):
+    if selected is None:
+        selected = client.call("restore_artifact", {"revision_id": revision_id, "metadata_only": True})['manifest']['files']
     target = Path(destination).absolute()
     require(not target.exists() and not target.is_symlink(), "invalid_input", "Restore destination must not exist")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -103,12 +104,12 @@ def restore_files(client, revision_id, destination, cache_dir=None):
         from .artifact_cache import restore_manifest
         namespace = hashlib.sha256(client.url.encode()).hexdigest()[:16] if hasattr(client, 'url') else 'local'
         cache = (Path(cache_dir) if cache_dir else target.parent / '.gantry-cache') / namespace
-        stats = restore_manifest(client, revision_id, result['manifest']['files'], staging, cache)
+        stats = restore_manifest(client, revision_id, selected, staging, cache)
         require(not target.exists() and not target.is_symlink(), "invalid_input", "Restore destination appeared during download")
         staging.rename(target)
     finally:
         if staging.exists(): shutil.rmtree(staging)
-    return {"destination": str(target), "files": len(result["manifest"]["files"]), "transfer": stats}
+    return {"destination": str(target), "files": len(selected), "transfer": stats}
 
 
 def capture_git(client, repository, work_id, zone="root", base=None):

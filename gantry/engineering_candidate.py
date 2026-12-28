@@ -171,7 +171,7 @@ def current(core, s, contract):
 
 def result(core, s, actor, contract_id, con):
     c = core._dev_get(s, 'dev_contracts', contract_id)
-    core._dev_session(s, actor, c['session_id'])
+    session = core._dev_session(s, actor, c['session_id'])
     require(c.get('draft_binding') and actor['id'] == c['proposed_by']
             and 'read_artifact_batch' in actor.get('allowed_commands', ['read_artifact_batch']),
             'unauthorized', 'Use the draft requester credential')
@@ -204,6 +204,8 @@ def result(core, s, actor, contract_id, con):
             return dict(info, status='invalid', reasons=['report_unavailable'])
     else:
         return dict(info, status='incomplete', reasons=['inspect_verdict_file'])
+    if submission['condition_met'] and not core._dependency_current(s,actor,c,session):
+        return dict(info, status='invalid', reasons=['evidence_invalid'])
     return dict(info, status='passed' if submission['condition_met'] else 'failed')
 
 

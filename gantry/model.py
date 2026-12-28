@@ -51,7 +51,7 @@ def identifier(value):
 TABLES = ("entries", "revisions", "proposals", "designs", "works", "publications",
           "subscriptions", "reservations", "principals")
 DEVELOPMENT_TABLES = ("dev_sessions", "dev_contracts", "dev_executions", "dev_milestones", "dev_steps")
-DEVELOPMENT_TABLES += ("dev_states", "dev_changes", "dev_shares", "dev_evaluations", "dev_restores", "dev_reflections")
+DEVELOPMENT_TABLES += ("dev_states", "dev_work_spans", "dev_changes", "dev_shares", "dev_evaluations", "dev_restores", "dev_reflections")
 DEVELOPMENT_TABLES += ("product_projects", "product_integrations", "product_signals", "product_uploads",
                        "product_sessions", "product_notes", "product_workers")
 DEVELOPMENT_TABLES += ("automation_policies", "analysis_runs", "signal_assessments")
@@ -74,7 +74,7 @@ DEVELOPMENT_TABLES += ('production_policy_heads', 'production_policies', 'produc
                        'production_observations', 'production_activity', 'production_faults')
 DEVELOPMENT_TABLES += ('production_actions','production_requests','production_lessons')
 DEVELOPMENT_TABLES += ('process_changes','process_rollouts','production_samples')
-DEVELOPMENT_TABLES += ('tool_revisions','tool_heads','tool_bundles','project_activity')
+DEVELOPMENT_TABLES += ('tool_revisions','tool_heads','tool_import_jobs','native_export_keys','native_export_runs','calculation_comparisons','tool_bundles','project_activity')
 MANAGED = {"goal", "requirement", "design_document", "subsystem", "part_spec", "bom",
            "validation_plan", "unit", "zone", "interface", "policy", "principal", "relation"}
 RECORDED = {"hardware_rev", "software_version", "checkpoint", "calibration", "configuration",

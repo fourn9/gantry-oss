@@ -2,8 +2,12 @@
 import re
 import unicodedata
 
-from .model import identifier, require, uid
+from .model import digest, identifier, require, uid
 from .production_records import safe_payload
+
+
+def job_key(source_id, job):
+    return 'import_' + digest([source_id,identifier(job)])
 
 
 def _portable(name, dirs, files):
@@ -76,6 +80,9 @@ class ToolInputsMixin:
             item = self._dev_get(s,'tool_revisions',part['revision_id'])
             require(item['project_id']==project['id'],'scope_denied','Source belongs to another project')
             key = item['subject_id']
+            if 'job_id' in part:
+                job = self._dev_get(s,'tool_import_jobs',job_key(key,part['job_id']))
+                require(job['revision_id']==item['id'],'conflict','Job is for another revision')
             require(key not in sources,'invalid_input','Select one revision per tool object')
             sources.add(key)
             if a['freshness']=='require_latest':

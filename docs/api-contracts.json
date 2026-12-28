@@ -1119,7 +1119,7 @@
     }
   },
   "capture_artifact": {
-    "description": "Store base64 bytes (32 MiB/file, 64 MiB/request) or assemble ordered saved file parts. No nested parts. Up to 10000 logical files and 1 GiB total.",
+    "description": "Store base64 bytes (32 MiB/file, 64 MiB/request) or assemble ordered parts. Optional parent binds a change head and explicit removals. No nested parts. Up to 10000 logical files and 1 GiB total.",
     "schema": {
       "additionalProperties": false,
       "properties": {
@@ -1171,6 +1171,50 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "parent": {
+          "additionalProperties": false,
+          "properties": {
+            "change_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "link_plain": {
+              "type": "boolean"
+            },
+            "manifest_sha256": {
+              "maxLength": 64,
+              "minLength": 64,
+              "type": "string"
+            },
+            "receipt_only": {
+              "type": "boolean"
+            },
+            "remove": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 10000,
+              "type": "array"
+            },
+            "revision_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "change_id",
+            "version",
+            "revision_id",
+            "manifest_sha256",
+            "remove"
+          ],
+          "type": "object"
         },
         "source": {
           "type": "object"
@@ -1317,6 +1361,14 @@
             "environment": {
               "type": "object"
             },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
             "open_questions": {
               "items": {
                 "minLength": 1,
@@ -1457,6 +1509,14 @@
             "environment": {
               "type": "object"
             },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
             "open_questions": {
               "items": {
                 "minLength": 1,
@@ -1504,6 +1564,163 @@
         "engineering_review": {
           "minLength": 1,
           "type": "string"
+        },
+        "external_run": {
+          "additionalProperties": false,
+          "properties": {
+            "attempts": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "attempt_id": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "elapsed_ms": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "input_sha256": {
+                    "maxLength": 64,
+                    "minLength": 64,
+                    "type": "string"
+                  },
+                  "observation": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "maxLength": 160,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unit": {
+                        "maxLength": 160,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "value": {
+                        "maxLength": 40,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value",
+                      "unit"
+                    ],
+                    "type": "object"
+                  },
+                  "parameter": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "maxLength": 160,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unit": {
+                        "maxLength": 160,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "value": {
+                        "maxLength": 40,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value",
+                      "unit"
+                    ],
+                    "type": "object"
+                  },
+                  "procedure": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "proof_sha256": {
+                    "maxLength": 64,
+                    "minLength": 64,
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "completed",
+                      "failed",
+                      "cancelled",
+                      "unknown"
+                    ]
+                  },
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "maxLength": 160,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unit": {
+                        "maxLength": 160,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "value": {
+                        "maxLength": 40,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value",
+                      "unit"
+                    ],
+                    "type": "object"
+                  },
+                  "target_result": {
+                    "enum": [
+                      "inside",
+                      "outside",
+                      "unknown"
+                    ]
+                  }
+                },
+                "required": [
+                  "attempt_id",
+                  "procedure",
+                  "input_sha256",
+                  "target",
+                  "status",
+                  "target_result"
+                ],
+                "type": "object"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array"
+            },
+            "job_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            "object_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "object_id",
+            "job_id"
+          ],
+          "type": "object"
         },
         "intent": {
           "type": "object"
@@ -2566,6 +2783,11 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "job_id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
               "mount": {
                 "maxLength": 160,
                 "minLength": 1,
@@ -5744,16 +5966,71 @@
           "type": "object"
         },
         "output_snapshot": {
+          "additionalProperties": false,
           "minLength": 1,
-          "type": "string"
+          "properties": {
+            "kind": {
+              "enum": [
+                "observation",
+                "unchanged"
+              ]
+            },
+            "step_id": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": [
+            "string",
+            "object"
+          ]
         },
         "rationale": {
           "minLength": 1,
           "type": "string"
         },
+        "report_retries": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        },
         "summary": {
           "minLength": 1,
           "type": "string"
+        },
+        "timing_ms": {
+          "additionalProperties": false,
+          "properties": {
+            "acquire": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "deliver": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "inspect": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "register": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "report": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
         },
         "unverified": {
           "items": {
@@ -6127,6 +6404,93 @@
       "type": "object"
     }
   },
+  "get_calculation_options": {
+    "description": "Compare goals for one declared pure calculation. Estimates are unverified and do not replace a required check.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "check_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "goals": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tolerance": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "unit": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "value",
+              "unit",
+              "tolerance"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "plan_path": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recipe": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "combined",
+            "history",
+            "formula",
+            "fresh"
+          ]
+        }
+      },
+      "required": [
+        "state_id",
+        "plan_path",
+        "check_id",
+        "recipe",
+        "goals"
+      ],
+      "type": "object"
+    }
+  },
   "get_change_review": {
     "description": "get change review",
     "schema": {
@@ -6146,6 +6510,42 @@
       "required": [
         "submission_id"
       ],
+      "type": "object"
+    }
+  },
+  "get_change_trace": {
+    "description": "Read recorded intervals and observation references for exactly one change or one state.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "change_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [],
       "type": "object"
     }
   },
@@ -6272,7 +6672,7 @@
     }
   },
   "get_engineering_context": {
-    "description": "Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.",
+    "description": "Set purpose to plan, verify or handoff for per-measurement evidence and waits. Use next_page as page with the same purpose to continue. For full plan reads, progress_path adds bounded conditional planning advice.",
     "schema": {
       "additionalProperties": false,
       "properties": {
@@ -6286,6 +6686,11 @@
         },
         "intent": {
           "type": "object"
+        },
+        "page": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
         },
         "progress_path": {
           "maxLength": 2000,
@@ -6667,6 +7072,11 @@
         },
         "intent": {
           "type": "object"
+        },
+        "job_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
         },
         "object_id": {
           "maxLength": 160,
@@ -7175,6 +7585,14 @@
             },
             "environment": {
               "type": "object"
+            },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
             },
             "open_questions": {
               "items": {
@@ -7973,6 +8391,26 @@
                 "description": {
                   "minLength": 1,
                   "type": "string"
+                },
+                "measurement": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "check_id": {
+                      "maxLength": 160,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "plan_path": {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "plan_path",
+                    "check_id"
+                  ],
+                  "type": "object"
                 },
                 "require_exit_zero": {
                   "type": "boolean"
@@ -9976,6 +10414,26 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "measurement": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "check_id": {
+                      "maxLength": 160,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "plan_path": {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "plan_path",
+                    "check_id"
+                  ],
+                  "type": "object"
+                },
                 "require_exit_zero": {
                   "type": "boolean"
                 },
@@ -10802,6 +11260,99 @@
       "type": "object"
     }
   },
+  "record_calculation_comparison": {
+    "description": "Recheck the exact calculation basis and save target comparisons without approval, adoption or execution.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "object"
+        },
+        "check_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "goals": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tolerance": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "unit": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "value",
+              "unit",
+              "tolerance"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "if_fingerprint": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "plan_path": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recipe": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "combined",
+            "history",
+            "formula",
+            "fresh"
+          ]
+        }
+      },
+      "required": [
+        "state_id",
+        "plan_path",
+        "check_id",
+        "recipe",
+        "goals",
+        "if_fingerprint"
+      ],
+      "type": "object"
+    }
+  },
   "record_evidence_view": {
     "description": "record evidence view",
     "schema": {
@@ -10989,7 +11540,8 @@
             "tool",
             "diagnosis",
             "failure",
-            "checkpoint"
+            "checkpoint",
+            "measurement"
           ]
         },
         "rationale": {
@@ -11276,6 +11828,14 @@
         "basis": {
           "type": "object"
         },
+        "correction_reason": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "corrects": {
+          "minLength": 1,
+          "type": "string"
+        },
         "execution_id": {
           "minLength": 1,
           "type": "string"
@@ -11388,6 +11948,68 @@
         "geometry",
         "checks",
         "coverage"
+      ],
+      "type": "object"
+    }
+  },
+  "record_work_phase": {
+    "description": "Start a phase with optional parent or use its span_id to pause, resume, finish or abort.",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "start",
+            "resume",
+            "pause",
+            "finish",
+            "abort"
+          ]
+        },
+        "basis": {
+          "type": "object"
+        },
+        "change_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "intent": {
+          "type": "object"
+        },
+        "parent_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "edit",
+            "decide",
+            "consult",
+            "acquire",
+            "inspect",
+            "report",
+            "handoff",
+            "wait",
+            "recover"
+          ]
+        },
+        "span_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_id",
+        "change_id",
+        "action"
       ],
       "type": "object"
     }
@@ -12063,6 +12685,26 @@
         "intent": {
           "type": "object"
         },
+        "measurement": {
+          "additionalProperties": false,
+          "properties": {
+            "check_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            "plan_path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_path",
+            "check_id"
+          ],
+          "type": "object"
+        },
         "rationale": {
           "maxLength": 2000,
           "minLength": 1,
@@ -12487,6 +13129,29 @@
       "additionalProperties": false,
       "properties": {
         "basis": {
+          "type": "object"
+        },
+        "check_inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "check_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "plan_path": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "plan_sha256": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "plan_path",
+            "plan_sha256",
+            "check_id"
+          ],
           "type": "object"
         },
         "intent": {
@@ -13995,6 +14660,14 @@
             "environment": {
               "type": "object"
             },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
             "open_questions": {
               "items": {
                 "minLength": 1,
@@ -14862,6 +15535,14 @@
             "environment": {
               "type": "object"
             },
+            "measurement_plans": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
             "open_questions": {
               "items": {
                 "minLength": 1,
@@ -15306,6 +15987,143 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "attempts": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt_id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "input_sha256": {
+                "maxLength": 64,
+                "minLength": 64,
+                "type": "string"
+              },
+              "observation": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "unit": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "value": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value",
+                  "unit"
+                ],
+                "type": "object"
+              },
+              "parameter": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "unit": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "value": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value",
+                  "unit"
+                ],
+                "type": "object"
+              },
+              "procedure": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "proof_sha256": {
+                "maxLength": 64,
+                "minLength": 64,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "unknown"
+                ]
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "unit": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "value": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value",
+                  "unit"
+                ],
+                "type": "object"
+              },
+              "target_result": {
+                "enum": [
+                  "inside",
+                  "outside",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "attempt_id",
+              "procedure",
+              "input_sha256",
+              "target",
+              "status",
+              "target_result"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
         "basis": {
           "type": "object"
         },
@@ -15335,6 +16153,11 @@
         },
         "intent": {
           "type": "object"
+        },
+        "job_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
         },
         "object_id": {
           "maxLength": 160,

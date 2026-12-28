@@ -8,6 +8,7 @@ import json
 import re
 from .model import Fault, require, uid, digest
 from .incident import investigated_source
+from . import inspection
 
 POLICY_FIELDS = ('mode', 'actors', 'write_scope', 'recipes', 'max_executions', 'timeout_seconds', 'max_parallel')
 ACTIVE = {'running', 'cancelling'}
@@ -146,10 +147,8 @@ class DevelopmentMixin:
         for e in result['executions']:
             reasons = list(blocked.get(e.get('contract_id'),[]))
             if e['status']=='running' and e['origin']=='delegated':
-                if e['generation'] != d['generation']:
-                    reasons.append('stale_basis')
-                if e['policy_version'] != d['version']:
-                    reasons.append('cancelled_or_revoked')
+                c = s['dev_contracts'][e['contract_id']]
+                reasons = self._delegation_stops(s,actor,d,c,e)
             e['continuation_allowed'] = e['status']=='running' and not reasons
             e['continuation_reasons'] = reasons
         return result
@@ -235,6 +234,7 @@ class DevelopmentMixin:
             c['requirement_refs'] = selected_refs(s, state['context'], a.get('requirement_refs'))
             c.update(input_state=state['id'], evidence=a['evidence'], alternatives=a.get('alternatives', []),
                      selection_reason=a.get('selection_reason', c['rationale']))
+            inspection.pin(self,s,state,c)
         require(c['expected_outputs'] and c['completion']['required_files'], 'invalid_input', 'At least one required output is needed')
         self._dev_artifact(s, c['input_snapshot'])
         require(c['input_snapshot'] == (state['snapshot'] if review or draft else d['snapshot']) and m['generation'] == d['generation'], 'stale_basis', 'Mentor input is stale')
@@ -266,6 +266,51 @@ class DevelopmentMixin:
         basis = s.get('dev_states',{}).get(c.get('input_state')) or {'snapshot':c['input_snapshot']}
         if self._tool_blocked(s,basis):
             reasons.append('tool_inputs_changed')
+        return reasons
+
+    def _dependency_current(self, s, actor, contract, session):
+        # Both dependencies and reuse receipts point to earlier submissions.
+        # Recheck the entire DAG once per reachable contract, including the
+        # source of any reused result. Never treat missing rows as satisfied.
+        pending, seen = [contract], set()
+        while pending:
+            current = pending.pop()
+            if not current or current['session_id'] != session['id']:
+                return False
+            if current['id'] in seen:
+                continue
+            seen.add(current['id'])
+            submission = current.get('submission', {})
+            e = s.get('dev_executions',{}).get(submission.get('execution_id'), {})
+            if not (current.get('status')=='done' and current.get('generation')==session['generation']
+                    and session['recipes'].get(current.get('recipe'))==current.get('recipe_hash')
+                    and submission.get('condition_met') and inspection.supports(self,s,e,current)
+                    and inspection.accessible(self,s,actor,e) and not inspection.conflicts(s,current,e)
+                    and not self._external_blocks(s,current)):
+                return False
+            deps = list(current['dependencies'])
+            if current.get('reuse_receipt'):
+                deps.append(current['reuse_receipt']['source_contract'])
+            pending.extend(s['dev_contracts'].get(dep) for dep in deps if dep not in seen)
+        return True
+
+    def _delegation_stops(self, s, actor, d, c, e):
+        """Running lease, including the conditions of the original handoff."""
+        from .requirement_traceability import stale_refs
+        reasons = self._external_blocks(s,c)
+        if stale_refs(s,c.get('requirement_refs',[])):
+            reasons.append('stale_requirements')
+        if c['status']!='running' or e['status']!='running' or e['id']!=c['attempts'][-1] or (
+                e['generation']!=d['generation'] or e['input_snapshot']!=c['input_snapshot']):
+            reasons.append('stale_basis')
+        if self.clock()>e['deadline']:
+            reasons.append('deadline_exceeded')
+        if (e['policy_version']!=d['version'] or d['mode']!='execute'
+                or d['recipes'].get(e['recipe'])!=e['recipe_hash']):
+            reasons.append('cancelled_or_revoked')
+        if any(not self._dependency_current(s,actor,s['dev_contracts'].get(dep),d)
+               for dep in c['dependencies']):
+            reasons.append('dependency_invalidated')
         return reasons
 
     def _dev_reasons(self, s, actor, d, c):
@@ -304,7 +349,7 @@ class DevelopmentMixin:
             other = s.get('dev_contracts', {}).get(dep, {})
             if other.get('status') != 'done' or other.get('generation') != d['generation']:
                 reasons.append('dependency_pending')
-            elif stale_refs(s, other.get('requirement_refs', [])):
+            elif not self._dependency_current(s, actor, other, d):
                 reasons.append('dependency_invalidated')
             elif other.get('submission'):
                 try: self._dev_artifact(s, other['submission']['snapshot'])
@@ -344,12 +389,15 @@ class DevelopmentMixin:
              'generation': d['generation'], 'origin': 'delegated', 'actor': actor['id'], 'status': 'running',
              'started_at': self.clock(), 'deadline': self.clock() + d['timeout_seconds'] * 1000,
              'policy_version': d['version'], 'recipe': c['recipe'], 'recipe_hash': c['recipe_hash']}
+        from .engineering_brief import authority
+        e['runner_authority'] = authority(s,actor,d)
         if c.get('input_state'): e['input_state'] = c['input_state']
         c['status'] = 'running'; c['attempts'].append(e['id']); c['version'] += 1
         d['used_executions'] += 1
         self._dev_save(s, effects, 'dev_sessions', d); self._dev_save(s, effects, 'dev_contracts', c)
         self._dev_save(s, effects, 'dev_executions', e)
-        return {'allowed': True, 'execution': e, 'contract': c, 'timeout_seconds': d['timeout_seconds']}
+        return {'allowed': True, 'execution': e, 'contract': c, 'timeout_seconds': d['timeout_seconds'],
+                'observation_publication':1}
 
     def cmd_observe_execution(self, s, actor, a, effects, notices, con):
         d = self._dev_session(s, actor, a['session_id']); self.allowed(actor, 'record')
@@ -372,12 +420,24 @@ class DevelopmentMixin:
         if a.get('snapshot'): self._dev_artifact(s, a['snapshot'])
         step = {**copy.deepcopy(a), 'id': uid('step'), 'session_id': e['session_id'],
                 'attempt_id': e['attempt_id'], 'actor': actor['id'], 'recorded_at': self.clock()}
+        if a['kind']=='measurement':
+            from . import observation
+            require(a.get('snapshot') and e.get('input_state') and e['origin']=='delegated',
+                    'invalid_input','A measured execution and observed result are required')
+            step['observation'] = observation.bind(self,s,actor,e,a['snapshot'])
+            step['state_id'] = e['input_state']
+            e['observation_step'] = step['id']
+            self._dev_save(s,effects,'dev_executions',e)
         return self._dev_save(s, effects, 'dev_steps', step)
 
     def cmd_finish_execution(self, s, actor, a, effects, notices, con):
         e = self._owned_execution(s, actor, a['execution_id'])
         require(e['status'] in ACTIVE, 'invalid_state', 'Execution is already terminal')
         d = self._dev_get(s, 'dev_sessions', e['session_id'])
+        observed_output = isinstance(a['output_snapshot'],dict) and a['output_snapshot']['kind']=='observation'
+        if isinstance(a['output_snapshot'],dict):
+            from .runner_delta import materialize
+            a = {**a, 'output_snapshot':materialize(self,s,actor,e,d,a,effects,con)}
         before = self._dev_artifact(s, e['input_snapshot'])['data']['files']
         after = self._dev_artifact(s, a['output_snapshot'])['data']['files']
         if a.get('logs_snapshot'): self._dev_artifact(s, a['logs_snapshot'])
@@ -409,8 +469,7 @@ class DevelopmentMixin:
                 valid = False; reasons.append('capture_incomplete')
             for dep in c['dependencies']:
                 upstream = s.get('dev_contracts', {}).get(dep, {})
-                if (upstream.get('status') != 'done' or not upstream.get('submission', {}).get('valid')
-                        or stale_refs(s, upstream.get('requirement_refs', []))):
+                if not self._dependency_current(s, actor, upstream, d):
                     valid = False; reasons.append('dependency_invalidated')
             complete = c['completion']
             ok = (not complete['require_exit_zero'] or a['exit_code'] == 0)
@@ -420,24 +479,47 @@ class DevelopmentMixin:
                 try:
                     require(after[verdict_file]['size'] <= 1024 * 1024, 'invalid_input', 'Verdict file too large')
                     raw = b''.join(self.store.verified_parts(after[verdict_file]))
-                    measured = json.loads(raw)
+                    from .feature_provenance import strict
+                    measured = strict(raw)
                     verdict = measured.get('verdict', 'unknown')
                     require(verdict in {'pass', 'fail', 'unknown'}, 'invalid_input', 'Invalid engineering verdict')
-                    ok = ok and verdict == 'pass'
-                except (KeyError, ValueError, TypeError, AttributeError, Fault):
+                    if verdict_file in before and verdict_file not in changed and not observed_output:
+                        verdict = 'unknown'
+                except inspection.INVALID:
                     ok = False; verdict = 'unknown'; reasons.append('verdict_missing_or_invalid')
             if a['execution_status'] != 'completed': ok = False
-            c['status'] = 'done' if ok and valid else 'blocked'; c['version'] += 1
-            c['submission'] = {'execution_id': e['id'], 'snapshot': a['output_snapshot'], 'valid': valid,
-                               'condition_met': bool(ok and valid), 'engineering_verdict': verdict}
-            self._dev_save(s, effects, 'dev_contracts', c)
         e.update(status=a['execution_status'], output_snapshot=a['output_snapshot'], exit_code=a['exit_code'],
                  capture=a['capture'], unverified=a['unverified'], summary=a['summary'], hypothesis=a['hypothesis'],
                  rationale=a['rationale'], finished_at=self.clock(), changed_paths=changed, valid=valid,
                  engineering_verdict=verdict, reasons=reasons, logs_snapshot=a.get('logs_snapshot'))
-        if e['origin'] == 'delegated' and e.get('input_state'):
-            from .measurement_evidence import record_measurement
-            record_measurement(self, s, actor, effects, con, e, c, d, a.get('measurement_capture'))
+        if 'timing_ms' in a:
+            e['timing_ms'] = a['timing_ms']
+        if 'report_retries' in a:
+            e['report_retries'] = a['report_retries']
+        if e['origin'] == 'delegated':
+            row = None
+            if a.get('measurement_capture'):
+                e['measurement_requested'] = True
+            if e.get('input_state'):
+                from .measurement_evidence import record_measurement
+                row = record_measurement(self,s,actor,effects,con,e,c,d,a.get('measurement_capture'))
+            if verdict_file or row or c.get('inspection_target') or a.get('measurement_capture'):
+                result = inspection.decide(c,e,row,verdict,ok)
+                e['inspection'] = result
+                verdict = e['engineering_verdict'] = result['verdict']
+                ok = ok and verdict=='pass'
+                for previous in c['attempts'][:-1]:
+                    if s['dev_executions'][previous].get('engineering_verdict')=='fail':
+                        ok = False
+                        result['reasons'].append('prior_failure')
+                        break
+            blockers = inspection.conflicts(s,c,e) if ok and valid else []
+            ok = ok and not blockers
+            c['status'] = 'done' if ok and valid else 'blocked'
+            c['version'] += 1
+            c['submission'] = {'execution_id':e['id'],'snapshot':e['output_snapshot'],'valid':valid,
+                               'condition_met':bool(ok and valid),'engineering_verdict':verdict,'blockers':blockers}
+            self._dev_save(s,effects,'dev_contracts',c)
         self._dev_save(s, effects, 'dev_executions', e)
         self._milestone(s, effects, notices, d, 'failure' if a['exit_code'] != 0 or reasons or verdict == 'fail' or (e['origin'] == 'delegated' and c['status'] == 'blocked') else 'submission',
                         a['summary'], [e['id'], a['output_snapshot']])
@@ -467,7 +549,7 @@ class DevelopmentMixin:
         require(c['version'] == a['version'], 'stale_basis', 'Contract changed')
         reasons = [r for r in self._dev_reasons(s, actor, d, c) if r not in {'budget_exhausted', 'resource_unavailable', 'conflict'}]
         if reasons: return {'reused': False, 'reasons': reasons}
-        if c.get('draft_binding'):
+        if c.get('draft_binding') or c.get('inspection_target'):
             return {'reused': False, 'reasons': ['measurement_execution_required']}
         from .measurement_evidence import recorded_measurement_recipe
         if recorded_measurement_recipe(con, d['id'], c['recipe_hash']):
@@ -478,7 +560,9 @@ class DevelopmentMixin:
             if prior['id'] == c['id'] or prior['session_id'] != c['session_id'] or prior['status'] != 'done': continue
             if any(prior.get(k) != c.get(k) for k in fields): continue
             submission = prior.get('submission', {})
-            if not submission.get('valid') or not submission.get('condition_met'): continue
+            if (prior.get('inspection_target') or prior.get('draft_binding') or
+                    not self._dependency_current(s, actor, prior, d)):
+                continue
             try:
                 artifact = self._dev_artifact(s, submission['snapshot'])
                 for info in artifact['data']['files'].values():

@@ -106,10 +106,12 @@ def capture_scope(check, report, before, after, read_subject):
             'coverage':'incomplete' if flags else 'attested_for_declared_branches'}, list(dict.fromkeys(flags))
 
 
-def submission_pins(core, check, report, manifest, *, files=None):
+def submission_pins(core, check, report, manifest, *, files=None, context=None):
     """Independent Crew proof must cover the same physical premises as a Runner read."""
     if 'evidence_scope' not in check:
+        _valid('source_scope' not in check, 'evidence_required')
         return {}
+    from . import feature_provenance, inspection
     from .measurement_evidence import _EvidenceFiles
     files = files or _EvidenceFiles(core.store)
     try:
@@ -118,10 +120,15 @@ def submission_pins(core, check, report, manifest, *, files=None):
         _valid(not flags, 'scope_incomplete')
         spec = proof['declared']
         paths = {p for branch in spec['branches'].values() for p in branch} | {spec['subject_path']}
+        if 'source_scope' in check:
+            def read(path):
+                paths.add(path)
+                return files.verified_bytes(manifest.get(path),1024**2)
+            feature_provenance.prove(check, manifest, context, read)
         for path in paths:
             _valid(not files.check(manifest.get(path), verify=True), 'scope_unavailable')
         return {p:manifest[p]['hash'] for p in paths}
-    except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
+    except inspection.INVALID as exc:
         raise Fault('evidence_required', 'Verify the physical subject and every declared branch') from exc
 
 

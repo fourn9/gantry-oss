@@ -207,7 +207,10 @@ class ChangeReviewMixin:
             if evaluation['state_id'] not in {r['state_id'], r['base_state']}: continue
             execution = s.get('dev_executions', {}).get(evaluation['execution_id'], {})
             contract = s.get('dev_contracts', {}).get(execution.get('contract_id'), {})
-            valid = bool(execution.get('valid') and contract.get('submission', {}).get('valid'))
+            from .inspection import supports
+            valid = bool(execution.get('valid') and contract.get('submission',{}).get('valid')
+                         and evaluation['id'] not in contract.get('corrections',{})
+                         and (evaluation['verdict']!='pass' or supports(s,execution,contract)))
             try: self._dev_artifact(s, execution.get('output_snapshot'))
             except Fault: valid = False
             evaluations.append([evaluation['id'], evaluation, valid])

@@ -8,7 +8,7 @@ import difflib
 from .engineering_context import assess as engineering_assess
 from .studio_requirement_review import requirement_reviews
 from .incident import incident_report
-from .measurement_evidence import measurement_plan
+from .measurement_evidence import _EvidenceFiles, measurement_plan
 from . import requirement_traceability as trace
 from .development import in_scope
 from .model import require, uid, identifier, Fault
@@ -85,30 +85,21 @@ class ContinuityMixin:
         return state
 
     def cmd_get_development_state(self, s, actor, a, fx, n, con):
-        return self._development_view(s,actor,a['state_id'],con,preview=True)
+        return dict(self._development_view(s,actor,a['state_id'],con,preview=True),parent_capture_version=1)
 
     def _development_view(self, s, actor, state_id, con, *, preview):
         state = self._continuity_state(s, actor, state_id)
         manifest = self._manifest(s, state['snapshot'])
-        evaluations = []
-        for item in s.get('dev_evaluations', {}).values():
-            if item['session_id'] != state['session_id']: continue
-            e = s.get('dev_executions', {}).get(item['execution_id'], {})
-            c = s.get('dev_contracts', {}).get(e.get('contract_id'), {})
-            valid = bool(e.get('valid') and c.get('submission', {}).get('valid'))
-            try:
-                self._dev_artifact(s, e.get('output_snapshot'))
-            except Fault:
-                valid = False
-            evaluations.append({**item, 'applicable': item['state_id'] == state['id'] and valid})
-        applicable = [x for x in evaluations if x['applicable']]
+        from .indexed import entry_values
+        from .inspection import evaluations as evaluate_inspections
+        engineering = engineering_assess(state['context'], manifest)
+        evidence_files = _EvidenceFiles(self.store)
+        plan = measurement_plan(self,s,actor,con,state,manifest,engineering,evidence_files=evidence_files)
+        evaluations, applicable, verification = evaluate_inspections(self,s,actor,state,plan,evidence_files)
         shares = [x for x in s.get('dev_shares', {}).values() if x['state_id'] == state['id']]
-        adoptions = [e for e in s['entries'].values() if e['type'] == 'design_document'
+        adoptions = [e for e in entry_values(s['entries'], 'design_document') if e['type'] == 'design_document'
                      and not e.get('retracted') and e['data'].get('development_state') == state['id']]
         restores = [r for r in s.get('dev_restores', {}).values() if r['state_id'] == state['id']]
-        verification = ('fail' if any(e['verdict'] == 'fail' for e in applicable) else
-                        'pass' if applicable and all(e['verdict'] == 'pass' for e in applicable) else
-                        'unknown' if applicable else 'unverified')
         diffs = []
         before = self._manifest(s, s['dev_states'][state['parents'][0]]['snapshot']) if state['parents'] else {}
         preview_budget = 262144
@@ -128,11 +119,10 @@ class ContinuityMixin:
                 except UnicodeDecodeError: pass
             if 'text' not in diff: diff['preview'] = 'binary_or_size_limit; restore saved files for inspection'
             diffs.append(diff)
-        engineering = engineering_assess(state['context'], manifest)
         return {**requirement_reviews(s, actor, con, state), **incident_report(s, state),
             'tool_inputs':self._tool_selection(s,state),
             'state': state, 'manifest': manifest, 'evaluations': evaluations, 'shares': shares,
-            'diffs': diffs, 'measurement_plan': measurement_plan(self, s, actor, con, state, manifest, engineering),
+            'diffs': diffs, 'measurement_plan': plan,
             'engineering': engineering,
             'requirement_coverage': {**trace.assess(s, state['context'], engineering),
                                      **trace.work_links(s, state, con)},
@@ -182,6 +172,10 @@ class ContinuityMixin:
         change = self._change(s, actor, a); self.allowed(actor, 'record')
         base = self._continuity_state(s, actor, change['base_state'])
         previous = self._continuity_state(s, actor, change['head'])
+        artifact = self._dev_artifact(s,a['snapshot'])
+        if 'inheritance' in artifact['data'] and a['snapshot']!=previous['snapshot']:
+            from .artifact_parent import confirm
+            confirm(self,s,actor,change,artifact)
         changed = self._changed(s, base['snapshot'], a['snapshot'])
         require(all(in_scope(p, change['write_scope']) for p in changed), 'scope_denied', 'Changes outside declared scope')
         for wid in a.get('work_ids', []):
@@ -202,6 +196,9 @@ class ContinuityMixin:
         state = self._save_state(s, fx, n, d, a['snapshot'], [previous['id']], base['hierarchy'],
             context, a['summary'], a['capture'], a['unfinished'], a['work_status'],
             change_id=change['id'], rationale=a['rationale'], changed_paths=changed, work_ids=a.get('work_ids', []))
+        if 'external_run' in a:
+            from .tool_attempts import save_run
+            save_run(self,s,actor,fx,state,a['external_run'])
         change.update(head=state['id'], version=change['version']+1, sharing='local', status=a['work_status'])
         change['checkpoints'].append(state['id']); self._dev_save(s, fx, 'dev_changes', change)
         return {'state': state, 'change': change}
@@ -319,6 +316,12 @@ class ContinuityMixin:
         evaluation = {**a, 'id': uid('evaluation'), 'session_id': state['session_id'],
             'input_snapshot': state['snapshot'], 'result_snapshot': e['output_snapshot'],
             'verdict': e['engineering_verdict'], 'at': self.clock(), 'actor': actor['id']}
+        from . import inspection
+        require(inspection.accessible(self,s,actor,e),'scope_denied','Execution evidence is unavailable')
+        if evaluation['verdict']=='pass' and not inspection.supports(self,s,e,c):
+            evaluation['verdict']='unknown'
+        if 'corrects' in a or 'correction_reason' in a:
+            inspection.correction(self,s,actor,state,self._dev_get(s,'dev_contracts',c['id']),e,a,fx,evaluation)
         return self._dev_save(s, fx, 'dev_evaluations', evaluation)
 
     def cmd_record_state_restore(self, s, actor, a, fx, n, con):

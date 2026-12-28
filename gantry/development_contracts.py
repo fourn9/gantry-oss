@@ -24,10 +24,12 @@ register('development_state', REF)
 register('mentor_context', {**REF, 'milestone_id': S}, ['session_id'])
 register('signal_development', {**REF, 'kind': {'enum': ['submission', 'failure', 'dependency_changed']},
     'summary': S, 'references': A}, ['session_id', 'kind', 'summary', 'references'])
+MEASUREMENT = {'type':'object', 'properties':{'plan_path':{'type':'string','minLength':1,'maxLength':512},
+    'check_id':{'type':'string','minLength':1,'maxLength':160}}, 'required':['plan_path','check_id'], 'additionalProperties':False}
 CONTRACT = {'title': S, 'input_snapshot': S, 'write_scope': A, 'recipe': S, 'recipe_hash': S,
     'expected_outputs': A, 'completion': {'type': 'object', 'properties': {
         'description': S, 'require_exit_zero': {'type': 'boolean'}, 'required_files': A,
-        'verdict_file': S}, 'required': ['description', 'require_exit_zero', 'required_files'],
+        'verdict_file': S, 'measurement': MEASUREMENT}, 'required': ['description', 'require_exit_zero', 'required_files'],
         'additionalProperties': False}, 'dependencies': A, 'hypothesis': S, 'rationale': S}
 from .requirement_traceability import REFS
 register('mentor_propose', {'requirement_refs': REFS, **REF, 'milestone_id': S, 'input_state': S, 'evidence': A,
@@ -39,12 +41,19 @@ register('start_execution', {'contract_id': S, 'version': I}, ['contract_id', 'v
 register('observe_execution', {**REF, 'input_snapshot': S, 'tool': S, 'conditions': O,
     'hypothesis': S, 'rationale': S, 'capture': CAPTURE},
     ['session_id', 'input_snapshot', 'tool', 'conditions', 'hypothesis', 'rationale', 'capture'])
-register('record_execution_step', {'execution_id': S, 'kind': {'enum': ['edit', 'tool', 'diagnosis', 'failure', 'checkpoint']},
+register('record_execution_step', {'execution_id': S, 'kind': {'enum': ['edit', 'tool', 'diagnosis', 'failure', 'checkpoint', 'measurement']},
     'summary': S, 'snapshot': S, 'capture': CAPTURE, 'hypothesis': S, 'rationale': S},
     ['execution_id', 'kind', 'summary', 'capture', 'hypothesis', 'rationale'])
-register('finish_execution', {'execution_id': S, 'output_snapshot': S, 'exit_code': {'type': 'integer'},
+register('finish_execution', {'execution_id': S,
+    'output_snapshot': {'type':['string','object'], 'minLength':1,'additionalProperties':False,
+        'properties':{'kind':{'enum':['observation','unchanged']},'step_id':S}, 'required':['kind']},
+    'exit_code': {'type': 'integer'},
     'capture': CAPTURE, 'unverified': A, 'summary': S, 'hypothesis': S, 'rationale': S,
     'execution_status': {'enum': ['completed', 'failed', 'cancelled']}, 'logs_snapshot': S,
+    'timing_ms': {'type':'object', 'additionalProperties':False, 'properties':{
+        k:{'type':'integer','minimum':0,'maximum':2**53-1} for k in
+        ('acquire','inspect','report','register','deliver')}},
+    'report_retries':{'type':'integer','minimum':0,'maximum':2**31-1},
     'measurement_capture': {'type': 'object', 'properties': {
         'plan_path': {'type':'string','minLength':1,'maxLength':512},
         'check_id': {'type':'string','minLength':1,'maxLength':160}},

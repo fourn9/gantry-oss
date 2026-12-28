@@ -62,18 +62,29 @@ class RunnerMeasurementTests(unittest.TestCase):
                                               'reason':'Measure this saved checkpoint'})
         self.base, self.snapshot = st, st['snapshot']
 
-    def record(self, change_receipt=None, omit_capture=False, scope_observation=None, **finish_args):
+    def record(self, change_receipt=None, omit_capture=False, scope_observation=None, *,
+               verdict=None, width=19, requested=False, retry=None, **finish_args):
         detail = self.detail()
         m = next(x for x in detail['milestones'] if x['generation'] == detail['session']['generation'] and x['status']=='pending')
         contract = self.contract()
         contract['completion'].pop('verdict_file')
-        c = self.call('mentor_propose', {'session_id':self.session['id'],'milestone_id':m['id'],
-            'input_state':self.base['id'],'evidence':[self.base['id']],'contract':contract})
+        if retry:
+            c = self.call('retry_contract', dict(contract_id=retry['id'], version=retry['version'], reason='Retry report'))
+        elif requested:
+            c = self.call('request_engineering_check', dict(state_id=self.base['id'], recipe='test',
+                recipe_hash=contract['recipe_hash'], verdict_file='result.json', title='Inspect guide',
+                measurement={'plan_path':'plan.json','check_id':'width'},
+                acceptance='Guide width is at most 15 mm', rationale='Check fit'))
+        else:
+            c = self.call('mentor_propose', {'session_id':self.session['id'],'milestone_id':m['id'],
+                'input_state':self.base['id'],'evidence':[self.base['id']],'contract':contract})
         e = self.start(c)['execution']
         inputs = {p:sha(self.files[p]) for p in self.check['inputs']}
         report = {k:self.check[k] for k in ('environment','conditions','evaluator')}
         report.update(status='completed',inputs=inputs,limitations=['Recorded bench scope'],
-            measurements={'width':{'value':19,'unit':'mm'}})
+            measurements={'width':{'value':width,'unit':'mm'}})
+        if verdict is not None:
+            report['verdict'] = verdict
         if 'requirement_refs' in self.check: report['requirement_refs'] = self.check['requirement_refs']
         if scope_observation is not None:
             report['scope_observation'] = scope_observation

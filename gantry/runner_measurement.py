@@ -4,12 +4,12 @@ The trusted local operation can access its OS account. Project file dependencies
 are the operator's declared scope, not syscall tracing or a sandbox guarantee.
 """
 import hashlib
-import json
 from pathlib import Path
 import tempfile
 
 from .development import in_scope
-from .model import canonical, Fault, require
+from .feature_provenance import strict
+from .model import canonical, digest, Fault, require
 from .physical_evidence import evaluate, measurement_check, scoped_measurement_plan
 from .physical_execution import read, write_evidence_file
 
@@ -54,8 +54,7 @@ def prepare(root, journal, manifest):
         raw = read(workspace, name, 1024**2)
         require(_hash(raw) == manifest.get(name, {}).get('hash') == definition['plan_sha256'], 'plan_changed',
                 'Frozen measurement plan differs from the approved digest')
-        plan = json.loads(raw)
-        canonical(plan)
+        plan = strict(raw)
         check = measurement_check(plan, definition['check_id'], name)
         scoped = scoped_measurement_plan(plan, check)
         if scoped is not None:
@@ -105,21 +104,64 @@ def collect(root, journal):
         _runtime_hashes(journal['recipe']['measurement'])
         report = record['report_path']
         raw = read(scratch, report, 1024**2)
-        output = json.loads(raw)
-        canonical(output)
-        plan = json.loads(read(scratch, record['plan_path'], 1024**2))
+        output = strict(raw)
+        plan = strict(read(scratch, record['plan_path'], 1024**2))
         check = next(c for c in plan['checks'] if isinstance(c, dict) and c.get('id') == record['check_id'])
         evaluation = evaluate(check, output, record['inputs'])
         require(evaluation['status'] in ('pass', 'fail'), 'measurement_unknown', ', '.join(evaluation['reasons']))
-        workspace = root/'workspace'
-        target = workspace/report
-        require(not any(p.is_symlink() for p in (target, *target.parents) if p.is_relative_to(workspace)),
-                'scope_denied', 'Report path traverses a symlink')
-        value = _hash(raw)
-        previous = _hash(read(workspace, report)) if target.exists() else 'absent'
-        if previous != value:
-            require(previous == journal['previous_report_hash'], 'stale_basis', 'Report destination changed')
-            write_evidence_file(target, raw)
-        record['report_sha256'] = value
+        record['report_sha256'] = _hash(raw)
+        return raw
     except (Fault, OSError, ValueError, OverflowError, RecursionError) as exc:
         record['problems'].append(_problem(exc))
+
+
+def publish(root,journal,raw):
+    from .observation import sync
+    record = journal['measurement']
+    report = record['report_path']
+    workspace = root/'workspace'
+    target = workspace/report
+    require(not any(p.is_symlink() for p in (target, *target.parents) if p.is_relative_to(workspace)),
+            'scope_denied', 'Report path traverses a symlink')
+    value = _hash(raw)
+    previous = _hash(read(workspace, report)) if target.exists() else 'absent'
+    if previous != value:
+        require(previous == journal['previous_report_hash'], 'stale_basis', 'Report destination changed')
+        write_evidence_file(target, raw)
+        sync(target.parent)
+
+
+def select_inputs(client,journal):
+    """Negotiate an input projection only for a single approved observation."""
+    cfg = journal['recipe'].get('measurement')
+    contract = journal['contract']
+    if not (cfg and cfg['input_coverage']=='declared_complete' and journal.get('publication_version')==1
+            and journal['execution'].get('input_state') and len(contract['expected_outputs'])==1
+            and contract['expected_outputs']==contract['completion']['required_files']):
+        return None
+    revision = journal['execution']['input_snapshot']
+    try:
+        result = client.call('restore_artifact',dict(revision_id=revision, metadata_only=True,
+            check_inputs={k:cfg[k] for k in ('plan_path','plan_sha256','check_id')}))
+    except Fault as exc:
+        if exc.code in {'plan_changed','measurement_plan_invalid','measurement_inputs_invalid',
+                        'component_inputs_incomplete','report_not_declared'}:
+            # Retain legacy diagnostics when a saved plan cannot be projected.
+            return None
+        raise
+    require(result['revision_id']==revision,'stale_basis','Unexpected measurement revision')
+    if (result['report']!=contract['expected_outputs'][0]
+            or contract['completion'].get('verdict_file',result['report'])!=result['report']):
+        return None
+    return result['manifest']['files']
+
+
+def projected_output(root,journal,fingerprint):
+    if journal['execution_status']!='completed':
+        return {'kind':'unchanged'}
+    record = journal['measurement']
+    expected = {**record['inputs'],record['plan_path']:record['plan_sha256'],
+                record['report_path']:record['report_sha256']}
+    require(fingerprint(root/'workspace')==digest(expected) and not journal['outbox'],
+            'stale_basis','Unexpected input, rename, or deletion in projected workspace')
+    return {'kind':'observation','step_id':journal['observation']['id']}

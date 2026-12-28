@@ -62,6 +62,9 @@ def main(argv=None):
     pub=sub.add_parser('publish')
     for name in ('bundle','url','token-file','state-id','change-id','key'): pub.add_argument('--'+name,required=True)
     pub.add_argument('--version',type=int,required=True)
+    pub.add_argument('--object-id',help='Stable component ID for a versioned external capture')
+    pub.add_argument('--job-id',help='Capture run identifier, used with --object-id')
+    pub.add_argument('--attempts',help='Optional JSON array of externally reported attempts, with --job-id')
     args=p.parse_args(argv)
     try:
         if args.action=='catalog':
@@ -89,7 +92,8 @@ def main(argv=None):
             from ..client import Client
             from .publication import publish
             result=publish(Client(args.url,Path(args.token_file).read_text().strip()),args.state_id,args.change_id,
-                           args.version,args.bundle,args.key)
+                           args.version,args.bundle,args.key,object_id=args.object_id,job_id=args.job_id,
+                           attempts=load(args.attempts))
         else:
             refs=load(args.requirements,[]); selectors=load(getattr(args,'select',None),{})
             if args.action=='capture-onnx':

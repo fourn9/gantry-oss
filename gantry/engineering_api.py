@@ -71,6 +71,8 @@ class EngineeringMixin:
         return search(self,s,actor,a,con)
 
     def cmd_get_engineering_context(self, s, actor, a, fx, n, con):
+        require('page' not in a or ('purpose' in a and not {'progress_path','since','with_cursor'} & a.keys()),
+                'invalid_input', 'Continue a full brief with the original purpose and page token')
         require('progress_path' not in a or (a.get('purpose') == 'plan' and not a.get('with_cursor')
                 and 'since' not in a), 'invalid_input', 'Use a full plan read for conditional work')
         require('purpose' in a or not ('since' in a or 'with_cursor' in a),
@@ -86,9 +88,9 @@ class EngineeringMixin:
             if parent['session_id']==d['id']:
                 base = parent['id']
         if a.get('purpose'):
-            report = self.cmd_get_design_assessment(s,actor,
-                {'baseline_state_id':base or state['id'],'state_id':state['id']}, [],[],con)
-            result = engineering_brief.build(self,s,actor,detail,d,report,a['purpose'])
+            from .design_assessment import build
+            report = build(self,s,actor,base or state['id'],state['id'],con,for_decision=True)
+            result = engineering_brief.build(self,s,actor,detail,d,report,a['purpose'],a.get('page'))
             if 'progress_path' in a:
                 from .engineering_progress import project
                 result['work_progress'] = project(self, s, actor, detail, con, a['progress_path'])
@@ -140,9 +142,27 @@ class EngineeringMixin:
                         completion=dict(description=request['acceptance'],require_exit_zero=True,
                                         required_files=[output],verdict_file=output),
                         dependencies=[],hypothesis=request['acceptance'],rationale=request['rationale'])
+        if request.get("measurement"):
+            contract["completion"]["measurement"] = request["measurement"]
         if process_id:
             contract['process_change_id'] = process_id
         else:
             contract['engineering_check'] = True
         return self._propose_development_contract(s,actor,dict(session_id=session['id'],milestone_id=milestone['id'],
                    input_state=state['id'],evidence=evidence,contract=contract),fx,n,con,draft=draft)
+
+    def cmd_record_work_phase(self,s,actor,a,fx,n,con):
+        from .work_trace import record
+        return record(self,s,actor,a,fx)
+
+    def cmd_get_change_trace(self,s,actor,a,fx,n,con):
+        from .work_trace import view
+        return view(self,s,actor,a)
+
+    def cmd_get_calculation_options(self,s,actor,a,fx,n,con):
+        from .calculation import options
+        return options(self,s,actor,a,con)
+
+    def cmd_record_calculation_comparison(self,s,actor,a,fx,n,con):
+        from .calculation import record
+        return record(self,s,actor,a,fx,con)

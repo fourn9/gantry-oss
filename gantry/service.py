@@ -63,7 +63,7 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
         self.clock = clock or (lambda: time.time_ns() // 1000000)
 
     READS |= {'get_validation_plan', 'get_evidence_view', 'query_evidence', 'read_artifact_batch', 'list_artifact_files'}
-    READS.add('workspace_members')
+    READS |= {'workspace_members','get_change_trace','get_calculation_options'}
     READS |= {'get_engineering_work', 'get_engineering_check_result'}
     READS |= {'get_crew_setup', 'list_crew_setups', 'get_crew_setup_control'}
     READS |= {'studio_library','studio_related','studio_context','studio_overview', 'studio_work', 'studio_inbox', 'studio_team', 'list_bot_handoffs', 'get_onboarding', 'list_onboardings'}
@@ -569,7 +569,7 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
         elif command=='capture_artifact':
             refs = {ref['revision_id'] for parts in args.get('assembled_files',{}).values() for ref in parts}
         elif command in {'finish_execution','record_execution_step'}:
-            refs = {args[k] for k in ('snapshot','output_snapshot','logs_snapshot') if k in args}
+            refs = {args[k] for k in ('snapshot','output_snapshot','logs_snapshot') if isinstance(args.get(k),str)}
         elif command=='record_state_evaluation':
             require(s.get('dev_executions',{}).get(args['execution_id'],{}).get('actor')==actor['id'],
                     'scope_denied','Use this Runner’s own execution')
@@ -585,26 +585,44 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
                 AND COALESCE(json_extract(body,'$.value.input_snapshot'),json_extract(body,'$.input_snapshot'))=?
                 AND COALESCE(json_extract(body,'$.value.status'),json_extract(body,'$.status'))='running'""",
                 (actor['id'],ref))
-            require(any(s['dev_executions'][key].get('deadline',0)>self.clock()
-                        and actor['id'] in s['dev_sessions'][s['dev_executions'][key]['session_id']]['actors']
-                        for key, in running),'scope_denied','Runner needs an assigned input or its own capture')
+            for key, in running:
+                e = s['dev_executions'][key]
+                d = s['dev_sessions'][e['session_id']]
+                if e.get('origin')!='delegated' or actor['id'] not in d['actors']:
+                    continue
+                if not self._delegation_stops(s,actor,d,s['dev_contracts'][e['contract_id']],e):
+                    break
+            else:
+                raise Fault('scope_denied','Runner needs an assigned input or its own capture')
 
     def cmd_capture_artifact(self, s, actor, a, fx, n, con):
         self.allowed(actor, "record"); zone = a.get("zone", "root"); self.zone_write(actor, zone)
         require(zone in s["entries"] and s["entries"][zone]["type"] == "zone", "invalid_input", "Unknown zone")
         files = a.get("files", {}); assembled = a.get("assembled_files", {})
-        require(0 < len(files) + len(assembled) <= 10000 and not set(files) & set(assembled),
+        base = a.get("parent")
+        require((files or assembled or (base and base['remove'])) and len(files) + len(assembled) <= 10000
+                and not set(files) & set(assembled),
                 "invalid_input", "1–10000 distinct logical files required")
+        if base:
+            from . import artifact_parent
+            parent = artifact_parent.prepare(self,s,actor,zone,base,files.keys() | assembled.keys())
         manifest = self.store.capture(files) if files else {}
         total = sum(info["size"] for info in manifest.values())
+        sources = {}
         for name, refs in sorted(assembled.items()):
             self.store.safe_name(name)
             parts = []; whole = hashlib.sha256(); size = 0
             for ref in refs:
                 self.store.safe_name(ref["path"])
-                source = self._get(s, "revisions", ref["revision_id"])
-                require(source["type"] == "artifact_snapshot", "invalid_input", "Artifact part reference required")
-                info = source["data"]["files"].get(ref["path"])
+                revision = ref["revision_id"]
+                if revision not in sources:
+                    if base:
+                        sources[revision] = artifact_parent.bound_artifact(self,s,actor,revision,zone)
+                    else:
+                        source = self._get(s, "revisions", revision)
+                        require(source["type"] == "artifact_snapshot", "invalid_input", "Artifact part reference required")
+                        sources[revision] = source["data"]["files"]
+                info = sources[revision].get(ref["path"])
                 require(info is not None and "chunks" not in info, "invalid_input", "Part must reference an ordinary saved file")
                 total += info["size"]
                 require(total <= 1024 * 1024 * 1024, "invalid_input", "Logical snapshot exceeds 1 GiB")
@@ -613,16 +631,28 @@ class Service(EngineeringMixin, PlatformMixin, ProductionMixin, BotIssuesMixin, 
                 whole.update(raw); size += len(raw)
                 parts.append({"hash": info["hash"], "size": info["size"], **ref})
             manifest[name] = {"hash": whole.hexdigest(), "size": size, "chunks": parts}
+        extra = {}
+        missing = a.get('missing_dependencies',[])
+        if base:
+            manifest, link = artifact_parent.assemble(self,s,actor,zone,con,base,parent,manifest)
+            extra['inheritance'] = link
+            prior = s['revisions'][base['revision_id']]['data'].get('missing_dependencies',[])
+            missing = list(dict.fromkeys([*prior,*missing]))
         e = self._entry(uid("artifact"), "artifact_snapshot", zone,
                         {"files": manifest, "capture_scope": a.get("capture_scope", "files_only"),
-                         "missing_dependencies": a.get("missing_dependencies", []),
-                         "source": a.get("source"), "restorable": True}, None)
+                         "missing_dependencies": missing,
+                         "source": a.get("source"), "restorable": True, **extra}, None)
         if actor.get('service_role')=='service-runner':
             e['runner_capture'] = actor['id']
         self._save_entry(s, fx, e)
+        if base and base.get('receipt_only'):
+            return dict(id=e['id'],revision_id=e['revision_id'],inheritance=link)
         return e
 
     def cmd_restore_artifact(self, s, actor, a, fx, n, con):
+        if 'check_inputs' in a:
+            from .runner_delta import selection
+            return selection(self,self._dev_artifact(s,a['revision_id']),a)
         e = self._get(s, "revisions", a.get("revision_id"))
         require(e["type"] == "artifact_snapshot", "invalid_input", "Artifact snapshot required")
         if a.get("metadata_only"):

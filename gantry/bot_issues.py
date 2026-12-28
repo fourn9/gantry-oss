@@ -2,6 +2,8 @@
 import copy
 import json
 
+from .feature_provenance import strict
+
 from .contracts import register, S, I, A, validate
 from .development import in_scope
 from .engineering_context import assess
@@ -76,8 +78,8 @@ class BotIssuesMixin:
         self.store.safe_name(plan_path)
         info = manifest.get(plan_path)
         require(info and info['size'] <= 1024**2, 'invalid_input', 'Saved bounded acceptance plan required')
-        try: plan = json.loads(b''.join(self.store.verified_parts(info)))
-        except (ValueError, UnicodeError): require(False, 'invalid_input', 'Invalid acceptance plan JSON')
+        try: plan = strict(b''.join(self.store.verified_parts(info)))
+        except (ValueError, RecursionError, Fault): require(False, 'invalid_input', 'Invalid acceptance plan JSON')
         require(isinstance(plan, dict) and set(plan) == {'version','components','checks'} and plan.get('version') == 1
                 and isinstance(plan.get('components'), list) and 1 <= len(plan['components']) <= 100
                 and isinstance(plan.get('checks'), list) and 1 <= len(plan['checks']) <= 100,
@@ -337,11 +339,11 @@ class BotIssuesMixin:
         for declaration in declarations:
             check = checks[declaration['id']]; path = declaration['report']; info = manifest.get(path)
             require(info and info['size'] <= 1024**2, 'evidence_required', 'Saved bounded report required')
-            try: report = json.loads(b''.join(self.store.verified_parts(info)))
-            except (ValueError, UnicodeError): require(False, 'evidence_required', 'Malformed report')
+            try: report = strict(b''.join(self.store.verified_parts(info)))
+            except (ValueError, RecursionError, Fault): require(False, 'evidence_required', 'Malformed report')
             result = evaluate(declaration, report, {p: manifest[p]['hash'] for p in check['inputs'] if p in manifest})
             require(result['status'] == 'pass', 'evidence_required', 'Saved measurements do not satisfy frozen acceptance')
-            pins.update(submission_pins(self, declaration, report, manifest, files=files))
+            pins.update(submission_pins(self, declaration, report, manifest, files=files, context=state['context']))
             execution = check['physical_result']['execution']
             require(any(s['bot_actions'][r[0]]['kind'] == 'tool' and
                 s['bot_actions'][r[0]]['input_state'] == execution.get('input_state') and

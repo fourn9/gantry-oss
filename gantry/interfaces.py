@@ -12,7 +12,7 @@ INSPECTION = commands("""
     find_production_units get_unit_investigation preview_unit_rework get_unit_action get_process_change
 """)
 ENGINEERING = COMMON | ARTIFACTS | INSPECTION | commands("""
-    get_engineering_context search_engineering_knowledge get_development_state list_development_states get_design_assessment
+    get_calculation_options record_calculation_comparison get_change_trace record_work_phase get_engineering_context search_engineering_knowledge get_development_state list_development_states get_design_assessment
     session_details project_details get_signal get_tool_revision get_tool_inputs get_validation_plan get_evidence_view
     query_evidence extract_json_evidence begin_change checkpoint_change share_change integrate_changes
     submit_change_review get_change_review list_change_reviews respond_to_change_review record_state_restore
@@ -40,7 +40,7 @@ PLATFORM = APP | STATION | RUNNER | INSPECTION | commands("""
     record_evidence_view record_validation_map plan_validation observe_execution invalidate_submission
     configure_organization configure_bot configure_bot_runtime configure_bot_project bind_development_bot
     configure_automation configure_review_team configure_production confirm_unit_resolution
-    record_process_rollout get_engineering_context retry_contract reuse_contract
+    record_process_rollout get_calculation_options record_calculation_comparison get_change_trace record_work_phase get_engineering_context retry_contract reuse_contract
 """)
 SURFACES = {'engineering': ENGINEERING, 'platform': PLATFORM}
 
