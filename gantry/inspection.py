@@ -40,8 +40,6 @@ def inventory(service, state, manifest, extra=()):
     return found
 
 
-
-
 def pin(service, s, state, c):
     output = c['completion'].get('verdict_file')
     ref = c['completion'].get('measurement')
@@ -95,7 +93,7 @@ def decide(c, e, row, label, complete):
     return dict(declared=label, measured=numeric, verdict=verdict, reasons=reasons)
 
 
-def supports(service, s, e, c, *, plan_checked=False):
+def supports(service, s, e, c, *, files=None):
     """Bind to the actual submitted attempt, including pre-upgrade evaluations."""
     submission = c.get('submission', {})
     if not (e.get('valid') and submission.get('valid') and submission.get('execution_id')==e.get('id')
@@ -106,7 +104,7 @@ def supports(service, s, e, c, *, plan_checked=False):
     if not (c.get('inspection_target') or e.get('measurement_id') or c['completion'].get('verdict_file')):
         return True
     row = s.get('runner_measurements',{}).get(e.get('measurement_id'))
-    if e.get('measurement_id') and not row:
+    if e.get('measurement_id') and (not row or row.get('execution_id')!=e.get('id')):
         return False
     try:
         if (c.get('input_state') and c['completion'].get('verdict_file') and
@@ -115,14 +113,15 @@ def supports(service, s, e, c, *, plan_checked=False):
             # when a saved physical check already required a measurement.
             c = dict(c)
             pin(service,s,s['dev_states'][c['input_state']],c)
-        if not (row and plan_checked):
-            from .measurement_evidence import _EvidenceFiles
+        from .measurement_evidence import _EvidenceFiles
+        files = files or _EvidenceFiles(service.store)
+        # A newer observation for this check cannot validate another attempt.
+        if not row or e['id'] not in files.verified_executions:
             manifests = {}
             def lookup(rev,path):
                 if rev not in manifests:
                     manifests[rev] = service._dev_artifact(s,rev)['data']['files']
                 return manifests[rev].get(path)
-            files = _EvidenceFiles(service.store)
             if row:
                 source = service._dev_artifact(s,row['source_snapshot'])['data']['files']
                 if files.check_row(None,row,source,lookup=lookup):
@@ -171,7 +170,7 @@ def correction(service, s, actor, state, c, e, a, fx, new):
     service._dev_save(s,fx,'dev_contracts',c)
 
 
-def evaluations(service, s, actor, state, plan):
+def evaluations(service, s, actor, state, plan, files):
     items = []
     checks = set()
     withheld = False
@@ -194,7 +193,7 @@ def evaluations(service, s, actor, state, plan):
         if old['id'] in c.get('corrections',{}):
             item['corrected_by']=c['corrections'][old['id']]
             continue
-        if item['verdict']=='pass' and (not supports(service,s,e,c,plan_checked=True) or conflicts(s,c,e)):
+        if item['verdict']=='pass' and (not supports(service,s,e,c,files=files) or conflicts(s,c,e)):
             item['verdict']='unknown'
         if not e.get('valid') or not c.get('submission',{}).get('valid'):
             withheld = True

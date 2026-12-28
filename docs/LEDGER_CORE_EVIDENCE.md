@@ -160,7 +160,10 @@ The history reader walks parent links in indexed batches. It accounts for
 incomparable parent measurements, later counterevidence and intermediate
 changes of assembly. Bounds include 4,096 states, 2,048 measurement rows and
 separate byte and traversal budgets. Hitting a coverage limit with work still
-pending blocks a complete decision. Users must have access to the evidence.
+pending blocks a complete decision. Evidence checks share a bounded cache
+within one view. Each evaluation refers to its own execution, even when a
+newer attempt on the same check has intact files. A checksum or evidence
+read budget error blocks positive use. Users must have access to the evidence.
 Viewing a brief or replaying records grants no additional access.
 
 ## Track time and provenance

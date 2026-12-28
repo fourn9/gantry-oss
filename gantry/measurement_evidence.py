@@ -243,6 +243,7 @@ class _EvidenceFiles:
 
     def __init__(self, store):
         self.store = store
+        self.verified_executions = set()
         self.sizes = {}
         self.chunks = {}
         self.json_cache = {}
@@ -298,27 +299,30 @@ class _EvidenceFiles:
         return self.json_cache[key]
 
     def check_row(self, con, row, target_manifest, *, lookup=None):
-        scoped = bool(row.get('scope_evidence'))
-        files = [(row['source_snapshot'],row['plan_path'],scoped), (row['logs_snapshot'],'recipe.json',scoped)]
+        # Positive use always needs intact inputs. A legacy declaration with
+        # no physical scope must not turn a matching byte count into proof.
+        source = row['source_snapshot']
+        logs = row['logs_snapshot']
+        files = [(source,row['plan_path']), (logs,'recipe.json'),
+                 (row['output_snapshot'],row['report_path']), (logs,'measurement.json'), (logs,'receipt.json')]
         if row.get('observation_snapshot'):
-            files.append((row['observation_snapshot'],'observation.bin',True))
+            files.append((row['observation_snapshot'],'observation.bin'))
         for proof in row.get('source_proof',{}).get('features',[]):
-            files.append((row['source_snapshot'],proof['source'],True))
-        files.extend((row['source_snapshot'],path,scoped) for path in row['inputs'])
-        files.append((row['output_snapshot'],row['report_path'],True))
-        files.extend((row['logs_snapshot'],path,True) for path in ('measurement.json','receipt.json'))
+            files.append((source,proof['source']))
+        files.extend((source,path) for path in row['inputs'])
         if row.get('scope_evidence'):
             declaration = row['scope_evidence']['declared']
             paths = {p for branch in declaration['branches'].values() for p in branch}
             paths.add(declaration['subject_path'])
-            files.extend((row['source_snapshot'], path, True) for path in sorted(paths))
-        for revision, path, verify in files:
+            files.extend((source,path) for path in sorted(paths))
+        for revision, path in dict.fromkeys(files):
             info = lookup(revision, path) if lookup else file_info(con,revision,path)
-            reason = self.check(info, verify)
+            reason = self.check(info, verify=True)
             if reason: return reason
         for path in [row['plan_path'],*row['inputs']]:
-            reason = self.check(target_manifest.get(path),verify=scoped)
+            reason = self.check(target_manifest.get(path),verify=True)
             if reason: return reason
+        self.verified_executions.add(row['execution_id'])
         return None
 
 
@@ -408,7 +412,7 @@ def _compare(s, target, manifest, session, row, available, context_hash):
             'target_recipe_hash':session['recipes'].get(row['recipe']), 'requirement_changes':requirement_changes}
 
 
-def measurement_plan(service, s, actor, con, state, manifest, engineering):
+def measurement_plan(service, s, actor, con, state, manifest, engineering, *, evidence_files=None):
     result = {'target_state_id':state['id'], 'target_snapshot':state['snapshot'], 'items':[], 'partial':False}
     try:
         session = service._dev_session(s, actor, state['session_id'])
@@ -471,7 +475,7 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
     target_plan_errors = {}
     budget = 0
     context_hash = digest(state['context'])
-    evidence_files = _EvidenceFiles(service.store)
+    evidence_files = evidence_files or _EvidenceFiles(service.store)
     for versions in grouped.values():
         newest_states = history.frontier(versions)
         if history.partial:

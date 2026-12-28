@@ -160,3 +160,46 @@ class InspectionDecisions(unittest.TestCase):
             self.assertEqual(self.evaluate(e)['verdict'],'unknown')
         finally:
             blob.write_bytes(original)
+
+    def test_same_length_legacy_input_damage_blocks_brief_evaluation_and_next_launch(self):
+        e = self.f.record(requested=True, width=10, verdict='pass')
+        self.assertEqual(self.evaluate(e)['verdict'], 'pass')
+        c = self.contract(e)
+        m = next(x for x in self.f.detail()['milestones'] if x['status']=='pending')
+        dependent = self.f.contract()
+        dependent['completion'].pop('verdict_file')
+        other = self.f.call('mentor_propose', dict(session_id=e['session_id'], milestone_id=m['id'],
+            input_state=e['input_state'], evidence=[e['input_state']],
+            contract={**dependent, 'dependencies':[c['id']]}))
+        source = self.f.call('restore_artifact', dict(revision_id=e['input_snapshot'], metadata_only=True))
+        blob = self.f.service.store.blobs/source['manifest']['files']['input.txt']['hash']
+        original = blob.read_bytes()
+        try:
+            blob.write_bytes(b'0'*len(original))
+            with self.assertRaises(Fault) as full_view:
+                self.view()
+            self.assertEqual(full_view.exception.code, 'integrity_error')
+            view = self.f.call('get_engineering_context',dict(state_id=e['input_state'],purpose='verify'))
+            self.assertEqual(view['status']['verification'], 'unknown')
+            self.assertIn('source_evidence_checksum_failed',view['measurements'][0]['reasons'])
+            self.assertEqual(self.evaluate(e)['verdict'],'unknown')
+            self.assertFalse(self.f.start(other)['allowed'])
+        finally:
+            blob.write_bytes(original)
+
+    def test_another_success_cannot_vouch_for_a_damaged_evaluated_receipt(self):
+        original = self.f.record(requested=True, width=10, verdict='pass')
+        self.assertEqual(self.evaluate(original)['verdict'], 'pass')
+        followup = self.f.record(requested=True, width=11, verdict='pass')
+        self.assertEqual(followup['engineering_verdict'], 'pass')
+        logs = self.f.call('restore_artifact', dict(revision_id=original['logs_snapshot'],metadata_only=True))
+        blob = self.f.service.store.blobs/logs['manifest']['files']['measurement.json']['hash']
+        raw = blob.read_bytes()
+        try:
+            blob.write_bytes(b'0'*len(raw))
+            view = self.view()
+            self.assertEqual(view['measurement_plan']['items'][0]['execution_id'], followup['id'])
+            self.assertEqual(view['status']['verification'], 'unknown')
+            self.assertEqual(view['evaluations'][0]['verdict'],'unknown')
+        finally:
+            blob.write_bytes(raw)

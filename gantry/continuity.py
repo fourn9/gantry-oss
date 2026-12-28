@@ -8,7 +8,7 @@ import difflib
 from .engineering_context import assess as engineering_assess
 from .studio_requirement_review import requirement_reviews
 from .incident import incident_report
-from .measurement_evidence import measurement_plan
+from .measurement_evidence import _EvidenceFiles, measurement_plan
 from . import requirement_traceability as trace
 from .development import in_scope
 from .model import require, uid, identifier, Fault
@@ -93,8 +93,9 @@ class ContinuityMixin:
         from .indexed import entry_values
         from .inspection import evaluations as evaluate_inspections
         engineering = engineering_assess(state['context'], manifest)
-        plan = measurement_plan(self,s,actor,con,state,manifest,engineering)
-        evaluations, applicable, verification = evaluate_inspections(self,s,actor,state,plan)
+        evidence_files = _EvidenceFiles(self.store)
+        plan = measurement_plan(self,s,actor,con,state,manifest,engineering,evidence_files=evidence_files)
+        evaluations, applicable, verification = evaluate_inspections(self,s,actor,state,plan,evidence_files)
         shares = [x for x in s.get('dev_shares', {}).values() if x['state_id'] == state['id']]
         adoptions = [e for e in entry_values(s['entries'], 'design_document') if e['type'] == 'design_document'
                      and not e.get('retracted') and e['data'].get('development_state') == state['id']]
