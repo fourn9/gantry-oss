@@ -99,7 +99,8 @@ def bind(service,s,actor,e,snapshot):
             'invalid_input','Expected one bound report')
     row = {k:config[k] for k in ('plan_path','plan_sha256','check_id')}
     row.update(bindings={},capture_reasons=[])
-    _observation(service,row,e,c,config,(before,{**before,report:files['observation.bin']},files),checkpoint=True)
+    _observation(service,row,e,c,config,(before,{**before,report:files['observation.bin']},files),
+                 s['dev_states'][e['input_state']]['context'],checkpoint=True)
     require(all(row.get(k)==v for k,v in c.get('inspection_target',{}).items()),
             'measurement_scope_mismatch','Check differs from contract')
     terminal = _saved_json(service,files,'receipt.json',65536)

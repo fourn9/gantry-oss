@@ -8,7 +8,7 @@ from .manifest_store import file_info
 from .model import Fault, canonical, digest, require
 from .physical_evidence import evaluate, measurement_check, scoped_measurement_plan, validate_measurement_recipe
 from .requirement_traceability import stale_refs
-from . import measurement_scope
+from . import measurement_scope, feature_provenance
 
 MAX_STATES = 32
 MAX_ROWS = 64
@@ -40,7 +40,7 @@ def _unknown_binding(value):
         '', 'unknown', 'unverified', 'unspecified', 'not captured', 'not recorded'}
 
 
-def _observation(service, row, e, c, config, manifests, *, checkpoint=False):
+def _observation(service, row, e, c, config, manifests, context, *, checkpoint=False):
     before, after, logs = manifests
     _check(row['plan_path'] in before and before[row['plan_path']]['hash'] == config['plan_sha256'],
            'plan_changed_or_missing')
@@ -108,6 +108,15 @@ def _observation(service, row, e, c, config, manifests, *, checkpoint=False):
             lambda path: _saved_json(service, before, path, 16384))
         row['scope_evidence'] = proof
         row['capture_reasons'].extend(flags)
+    if 'source_scope' in check:
+        files = _EvidenceFiles(service.store)
+        def read_source(path):
+            info = before.get(path)
+            _check(info and after.get(path,{}).get('hash')==info['hash'],'feature_source_missing_or_changed')
+            return files.verified_bytes(info,1024**2)
+        row['source_proof'] = feature_provenance.prove(check,before,context,read_source)
+    if row.get('scope_required'):
+        row['unbound_geometry'] = feature_provenance.unbound(before,check)
     for key in details:
         if _unknown_binding(details[key]):
             row['capture_reasons'].append(key+'_unverified')
@@ -161,7 +170,7 @@ def record_measurement(service, s, actor, fx, con, e, c, session, pointer):
         try:
             _check(state['session_id'] == e['session_id'] and state['snapshot'] == e['input_snapshot'],
                    'source_state_mismatch')
-            _observation(service, row, e, c, config, manifests)
+            _observation(service, row, e, c, config, manifests,state['context'])
             if e.get('observation_step'):
                 step = s['dev_steps'][e['observation_step']]
                 frozen = service._dev_artifact(s,step['snapshot'])
@@ -177,6 +186,7 @@ def record_measurement(service, s, actor, fx, con, e, c, session, pointer):
             row['capture_reasons'].append(exc.code if isinstance(exc,Fault) else 'measurement_file_invalid')
     if len(canonical(row).encode()) > MAX_ROW_BYTES:
         row.pop('scope_evidence', None)
+        row.pop('source_proof', None)
         row.update(inputs={}, comparisons=[], status='unknown', limitations=[], bindings={'coverage':'unknown'},
                    requirement_refs=[], capture_reasons=['measurement_details_too_large'])
     service._dev_save(s, fx, 'runner_measurements', row)
@@ -251,9 +261,13 @@ class _EvidenceFiles:
         self.chunks = {}
         self.json_cache = {}
         self.remaining = MAX_VERIFICATION_BYTES
+        self.logical = 32 * 1024**2
 
     def check(self, info, verify=False):
         if not info: return 'source_files_unavailable_or_unchecked'
+        if verify:
+            self.logical -= info['size']
+            if self.logical<0: return 'source_verification_byte_limit'
         whole = hashlib.sha256() if verify else None
         for part in self.store.file_parts(info):
             key, size = part['hash'], part['size']
@@ -279,6 +293,12 @@ class _EvidenceFiles:
         if verify and whole.hexdigest() != info['hash']: return 'source_evidence_checksum_failed'
         return None
 
+    def verified_bytes(self, info, limit):
+        _check(info and info['size']<=limit,'measurement_file_unavailable')
+        reason = self.check(info,verify=True)
+        _check(reason is None,reason)
+        return b''.join(self.chunks[p['hash']] for p in self.store.file_parts(info))
+
     def verified_json(self, info, limit):
         _check(info and info['size'] <= limit, 'measurement_file_unavailable')
         key = info['hash']
@@ -297,6 +317,8 @@ class _EvidenceFiles:
         files = [(row['source_snapshot'],row['plan_path'],scoped), (row['logs_snapshot'],'recipe.json',scoped)]
         if row.get('observation_snapshot'):
             files.append((row['observation_snapshot'],'observation.bin',True))
+        for proof in row.get('source_proof',{}).get('features',[]):
+            files.append((row['source_snapshot'],proof['source'],True))
         files.extend((row['source_snapshot'],path,scoped) for path in row['inputs'])
         files.append((row['output_snapshot'],row['report_path'],True))
         files.extend((row['logs_snapshot'],path,True) for path in ('measurement.json','receipt.json'))
@@ -359,6 +381,8 @@ def _compare_scoped_plan(item, row, plan, target_info, session, files, con):
         _check(matches, 'equivalent_target_recipe_unapproved')
         item['reasons'] = [reason for reason in item['reasons']
                            if reason not in ('plan_changed_or_missing', 'approved_recipe_changed')]
+        if target_scope_hash != row['check_plan_sha256']:
+            feature_provenance.thresholds(item,row,scoped_measurement_plan(source_plan,source_check),target_scope)
     except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
         item['reasons'].append(exc.code if isinstance(exc, Fault) else 'measurement_file_invalid')
 
@@ -392,7 +416,7 @@ def _compare(s, target, manifest, session, row, available, context_hash):
     if not available:
         reasons.append('source_artifact_unavailable')
     public = {k:v for k,v in row.items() if k not in {
-        'state_id','subject_id','session_id','context_hash','created_seq','capture_reasons'}}
+        'state_id','subject_id','session_id','context_hash','created_seq','capture_reasons','unbound_geometry'}}
     return {**public,'reasons':list(dict.fromkeys(reasons)), 'changes':changes,
             'source_context_sha256':row['context_hash'], 'target_context_sha256':context_hash,
             'target_recipe_hash':session['recipes'].get(row['recipe']), 'requirement_changes':requirement_changes}
@@ -506,12 +530,33 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
                 if any(_unknown_binding(check[key]) for key in ('conditions','environment','evaluator')):
                     item['reasons'].append('target_conditions_unverified')
                 measurement_scope.compare_scope(item, check, manifest, evidence_files)
+                feature_provenance.compare(item,row,check,manifest,state['context'],evidence_files)
+                geometry = row.get('unbound_geometry')
+                if geometry is None:
+                    source_files = service._manifest(s,row['source_snapshot'])
+                    geometry = feature_provenance.unbound(source_files,check)
+                if geometry != feature_provenance.unbound(manifest,check):
+                    item['reasons'].append('unbound_geometry_changed')
+                if item.get('reassessment'):
+                    item['reasons'] = [x for x in item['reasons'] if x!='criterion_changed']
+                proof = row.get('scope_evidence')
+                if proof and row['state_id']!=state['id']:
+                    for mid in ancestors[state['id']]:
+                        if row['state_id'] in ancestors.get(mid,()):
+                            ref = file_info(con,s['dev_states'][mid]['snapshot'],proof['declared']['subject_path'])
+                            if not ref or ref['hash']!=proof['subject_sha256']:
+                                item['reasons'].append('intervening_assembly_change')
+                                break
             except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
                 item['reasons'].append(exc.code if isinstance(exc, Fault) else 'scope_unavailable')
         if not item['reasons'] or (available and row.get('scope_evidence')):
             reason = evidence_files.check_row(con,row,manifest)
             if reason: item['reasons'].append(reason)
         item['reasons'] = list(dict.fromkeys(item['reasons']))
+        if 'reassessment' in item and (item['reasons'] or result['partial']):
+            del item['reassessment']
+            item.update(status=row['status'],comparisons=row['comparisons'])
+            item['reasons'].append('criterion_changed')
         reusable = not item['reasons']
         item.update(applicability='reusable' if reusable else 'rerun',
             action='Use this observation for the recorded criterion.' if reusable else 'Run this check on the selected saved inputs.')

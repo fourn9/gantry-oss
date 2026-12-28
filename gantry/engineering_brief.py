@@ -34,9 +34,16 @@ def _confirmed(row, proof):
 
 
 def measurement(row, purpose):
-    item = _pick(row, 'check_id plan_path decision source_state_id execution_id status inspection')
+    item = _pick(row, 'check_id plan_path decision source_state_id execution_id status inspection reassessment')
     item['reasons'] = row['decision_reasons']
     item['changes'] = row['changes']
+    if 'source_proof' in row:
+        item['source_features'] = [{**_pick(x,'feature frame unit precision extractor'),
+            'source_sha256':x['source_sha256'],'projection_sha256':x['projection_sha256']}
+            for x in row['source_proof']['features']]
+        if 'target_proof' in row:
+            item['target_features'] = [_pick(x,'feature source_sha256 projection_sha256')
+                for x in row['target_proof']['features']]
     if row.get('report_sha256'):
         item['evidence'] = dict(snapshot=row['output_snapshot'], path=row['report_path'], sha256=row['report_sha256'])
     if row.get('requirement_changes'):
