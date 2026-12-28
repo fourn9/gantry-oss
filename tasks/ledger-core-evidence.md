@@ -16,3 +16,14 @@ Source baseline dfe82f907629aea36b3d52a31212467d21d489e7. Addy Osmani agent-skil
 4. Test 30+ checks, 64+ waits and 34+ revisions. Use complete evidence for the decision, with bounded reads, continuation, stale and unauthorized cursor handling, and an explicit hold on incomplete coverage.
 5. Separate component, import job and native revision. Preflight large batches. Limit reuse to identical, eligible computations. Preserve independent tests and distinguish proposed starting values from evidence. Restrict Runner downloads and writes to trusted inputs and changes. Check removal, rename, replay, revocation and content integrity. Use the typed adoption index.
 6. Run focused regressions and the full suites. Compare controlled local runs against the frozen baseline, including faults. Report measurements, exclusions and outstanding integration work independently.
+
+## Follow-up checks
+
+A separate model review raised unresolved cross-contract attempts and
+per-evaluation access checks. Added negative tests for both stale evidence
+and interrupted delivery. A controlled comparison isolated extra cost in
+parent publication. Check each source and authorization independently.
+Verify identical single-part contents once within the same operation only.
+Recheck at the next operation, including the checkpoint. Confirm corrupt
+content and multipart mismatches still fail. Keep private timings and
+sample files outside the repository.

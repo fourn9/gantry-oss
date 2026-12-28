@@ -27,17 +27,29 @@ def verify_files(core,s,actor,zone,files):
             original = sources[ref].get(part['path'])
             require(original and 'chunks' not in original and original['hash']==part['hash']
                     and original['size']==part['size'], 'integrity_error','Inherited part mismatch')
-        identity = digest(info)
+        # Check every origin before sharing a content check, even for aliases.
+        # A single part must also be the complete file. read_blob verifies its
+        # bytes and length, so there is no second file digest to compute.
+        parts = core.store.file_parts(info)
+        if len(parts)==1:
+            identity = (info['hash'],info['size'])
+            require(identity==(parts[0]['hash'],parts[0]['size']),
+                    'integrity_error','Single part does not match the inherited file')
+        else:
+            identity = digest(info)
         if identity in checked:
             continue
-        for part in core.store.file_parts(info):
+        for part in parts:
             try:
                 mode = (core.store.blobs/part['hash']).lstat().st_mode
             except OSError:
                 mode = 0
             require(stat.S_ISREG(mode),'artifact_missing','Inherited evidence is unavailable')
-        for _ in core.store.verified_parts(info):
-            pass
+        if len(parts)==1:
+            core.store.read_blob(info['hash'],expected_size=info['size'])
+        else:
+            for _ in core.store.verified_parts(info):
+                pass
         checked.add(identity)
 
 

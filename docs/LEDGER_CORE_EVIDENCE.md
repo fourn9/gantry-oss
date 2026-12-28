@@ -219,7 +219,10 @@ requires both the added path and the removed path. `link_plain` can preserve
 legacy assembly references when migrating a caller. Content and reference
 edits are accounted for separately. Capture and checkpoint both check the
 basis. Locally mutable storage still requires reading retained bytes to
-detect corruption. No immutable storage attestation is assumed.
+detect corruption. Each referenced origin is checked independently. Within
+one verification only, aliases of a single stored part can share its
+verified contents if the full file digest and byte length match the part.
+Multipart files still require checking the assembled contents. No immutable storage attestation is assumed.
 
 ## Compare goals without skipping verification
 

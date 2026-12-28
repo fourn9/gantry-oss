@@ -68,3 +68,31 @@ class InheritedCaptures(unittest.TestCase):
             with self.assertRaises(Fault) as caught:
                 op()
             self.assertEqual(caught.exception.code,'integrity_error')
+
+    def test_verify_once_per_content_but_validate_every_origin_on_each_save(self):
+        from unittest.mock import patch
+        from gantry.artifact_parent import verify_files
+        store = self.f.service.store
+        plain = self.before['input.txt']
+        ref = dict(plain, revision_id=self.state['snapshot'], path='input.txt')
+        same = dict(plain, chunks=[ref])
+        actor = {'id':'admin','permissions':['read'],'zones':['root']}
+        with store.connect() as con:
+            state = store.state(con)
+            def check(link):
+                verify_files(self.f.service,state,actor,'root',{'part':plain,'link':link})
+            with patch.object(store,'read_blob',wraps=store.read_blob) as reader:
+                check(same)
+                self.assertEqual(reader.call_count,1)
+                check(same)
+                self.assertEqual(reader.call_count,2)
+            invalid = [dict(same,chunks=[dict(ref,path='data/b')]),
+                       dict(same,hash='b'*64),dict(same,size=plain['size']+1),
+                       dict(same,chunks=[dict(ref,revision_id='missing')]),
+                       dict(same,chunks=[ref,ref],size=plain['size']*2)]
+            for damaged in invalid:
+                with self.subTest(damaged=damaged), self.assertRaises(Fault):
+                    check(damaged)
+            (store.blobs/plain['hash']).write_bytes(b'same')
+            with self.assertRaises(Fault):
+                check(same)
