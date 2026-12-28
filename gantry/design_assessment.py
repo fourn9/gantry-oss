@@ -111,7 +111,7 @@ def adjust_impacted_checks(eng, causes, subjects):
         if missing and c['effective_status'] in {'pass','not_applicable'}:c['effective_status']='unknown'
 
 
-def build(service, s, actor, baseline_id, state_id, con):
+def build(service, s, actor, baseline_id, state_id, con, *, for_decision=False):
     before = service._continuity_state(s, actor, baseline_id)
     after = service._continuity_state(s, actor, state_id)
     require(before['session_id'] == after['session_id'], 'scope_denied', 'Compare states in the same project')
@@ -239,6 +239,13 @@ def build(service, s, actor, baseline_id, state_id, con):
         for key in ('request','next_request'):
             if coverage.get(key): coverage[key].pop('as_of_seq', None)
     result['id'] = 'assessment_' + digest(identity)
+    if for_decision:
+        result['partial'] = result['engineering_evidence']['coverage']['decision_partial']
+        if not result['partial'] and 'engineering_evidence:partial' in result['gaps']:
+            result['gaps'].remove('engineering_evidence:partial')
+            if not result['gaps']:
+                result['status'] = 'declared_checks_satisfied'
+        return result
     return bounded(result)
 
 

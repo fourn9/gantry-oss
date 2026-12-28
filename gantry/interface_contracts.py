@@ -10,9 +10,9 @@ register('search_engineering_knowledge', {'state_id':ID,'task_id':ID,'query':ID,
          'after_path':TEXT,'after_share':ID},['state_id','query'],
          'Search original paths or small UTF-8 files. A task permits separately labelled shared advice, never verification.')
 register('get_engineering_context', {'state_id':ID,'baseline_state_id':ID,'purpose':ENGINEERING_PURPOSE,
-         'progress_path':TEXT,
+         'progress_path':TEXT,'page':{'type':'string','minLength':1,'maxLength':1024},
          'with_cursor':{'type':'boolean'},'since':{'type':'string','maxLength':32768}}, ['state_id'],
-         'Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.')
+         'Set purpose to plan, verify or handoff for per-measurement evidence and waits. Use next_page as page with the same purpose to continue. For full plan reads, progress_path adds bounded conditional planning advice.')
 CHECK = {'state_id':ID,'recipe':ID,'recipe_hash':ID,'verdict_file':TEXT,'title':TEXT,'acceptance':TEXT,'rationale':TEXT}
 register('get_engineering_work', {'state_id':ID, 'if_work_basis':BASIS}, ['state_id'],
          'Read editable inputs, exact basis and draft actions. With a pinned plan, compute common steps, conditional designs, least-cost coverage, sizing and consultation value. Requires an owner-approved candidate check.')

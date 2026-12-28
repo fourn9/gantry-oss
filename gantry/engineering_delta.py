@@ -52,6 +52,8 @@ def refresh(core, s, actor, session, current, token):
         return {**current,'refresh':dict(mode='full', reason=reason, cursor=cursor, sha256=digest(current))}
     if current['partial']:
         return full('partial')
+    if current.get('next_page'):
+        return full('paged')
     now = core.clock()
     scope = digest([current['schema'], authority(s,actor,session),current['purpose'],current['target']['project_id']])
     old = _restore(core,s,actor,token,scope,now)

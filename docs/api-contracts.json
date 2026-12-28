@@ -6360,7 +6360,7 @@
     }
   },
   "get_engineering_context": {
-    "description": "Set purpose to plan, verify or handoff for per-measurement evidence and waits. For full plan reads, progress_path adds bounded conditional planning advice.",
+    "description": "Set purpose to plan, verify or handoff for per-measurement evidence and waits. Use next_page as page with the same purpose to continue. For full plan reads, progress_path adds bounded conditional planning advice.",
     "schema": {
       "additionalProperties": false,
       "properties": {
@@ -6374,6 +6374,11 @@
         },
         "intent": {
           "type": "object"
+        },
+        "page": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
         },
         "progress_path": {
           "maxLength": 2000,

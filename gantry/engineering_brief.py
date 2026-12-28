@@ -1,12 +1,16 @@
 """Current, actor-scoped projections. Decisions and acceptance stay with authorized callers."""
+import base64
+import hmac
+import json
+
 from .model import Fault, canonical, digest, require
 from .requirement_traceability import stale_refs
 from .engineering_index import impacts
 
 ROW_LIMIT = 64
 SECTION_LIMIT = 66000  # reserve envelope and cursor space below the 96 KiB response limit
-GROUPS = ('measurements','requirements','open_checks','changes','dependencies','missing_dependencies',
-          'wait_for','gaps','components','impacts')
+GROUPS = ('wait_for','gaps','missing_dependencies','measurements','requirements','open_checks',
+          'changes','dependencies','components','impacts')
 
 
 def _pick(row, keys):
@@ -143,19 +147,38 @@ def _wait(rows, handoff, gaps, assignee):
         yield {'owner':assignee,'action':'resolve_gaps'}
 
 
-def _bound(groups):
+def _cursor(actor, fingerprint, positions):
+    data = canonical([fingerprint, positions]).encode()
+    tag = hmac.digest(bytes.fromhex(actor['token_hash']), b'gantry.brief.page.v1\0'+data, 'sha256')
+    return base64.urlsafe_b64encode(tag+data).decode()
+
+
+def _page(groups, actor, fingerprint, token):
+    positions = [0] * len(GROUPS)
+    if token:
+        try:
+            _, positions = json.loads(base64.b64decode(token,altchars=b'-_',validate=True)[32:])
+            if not (isinstance(positions,list) and len(positions)==len(GROUPS)
+                    and all(type(pos) is int and 0 <= pos <= len(groups[g]) for pos,g in zip(positions,GROUPS))
+                    and hmac.compare_digest(token, _cursor(actor, fingerprint, positions))):
+                raise ValueError
+        except (TypeError, ValueError, RecursionError):
+            raise Fault('stale_basis', 'Restart the brief after evidence or access changes') from None
+    # Waits and missing prerequisites precede potentially bulky measurement detail.
     remaining = SECTION_LIMIT
-    sections, omitted = {}, []
-    for name in GROUPS:
+    sections, more = {}, []
+    for i, name in enumerate(GROUPS):
         section = sections[name] = []
-        for row in groups[name]:
+        for row in groups[name][positions[i]:]:
             size = len(canonical(row).encode()) + 1
             if size > remaining or len(section) >= ROW_LIMIT:
-                omitted.append(name)
+                more.append(name)
                 break
             section.append(row)
+            positions[i] += 1
             remaining -= size
-    return sections, omitted
+    next_page = _cursor(actor, fingerprint, positions) if more and any(sections.values()) else None
+    return sections, more, next_page
 
 
 def authority(s, actor, session):
@@ -163,7 +186,7 @@ def authority(s, actor, session):
                    session['mode'], session['recipes'], session['write_scope']])
 
 
-def build(core, s, actor, detail, session, assessment, purpose):
+def build(core, s, actor, detail, session, assessment, purpose, page=None):
     state = detail['state']
     link = s.get('product_sessions',{}).get(session['id'],{})
     signal = s.get('product_signals',{}).get(link.get('signal_id'))
@@ -187,7 +210,8 @@ def build(core, s, actor, detail, session, assessment, purpose):
     gaps = sorted(set(gaps))
     dep = detail['engineering'].get('dependency_impact',{})
     projected = [measurement(row,purpose) for row in rows]
-    sections, omissions = _bound(dict(
+    omissions = []
+    groups = dict(
         measurements=projected,
         requirements=[_pick(r,'requirement_id revision_id current_revision status gaps description')
                       for r in detail['requirement_coverage']['items']],
@@ -195,18 +219,21 @@ def build(core, s, actor, detail, session, assessment, purpose):
         changes=assessment['changes'], dependencies=dep.get('reasons',[]),
         missing_dependencies=[_pick(row,'plan_path check_id missing_branches reasons')
                               for row in projected if row['decision']=='hold'],
-        impacts=impacts(core._impact_index,authority(s,actor,session),detail,
-                        assessment['changes'][:ROW_LIMIT+1]) if not assessment['partial'] else [],
+        impacts=list(impacts(core._impact_index,authority(s,actor,session),detail,
+                             assessment['changes'])) if not assessment['partial'] else [],
         wait_for=list(_wait(rows,handoff,gaps,change.get('assignee','design_owner'))),
-        gaps=gaps, components=assessment['impact']['affected_components']))
+        gaps=gaps, components=assessment['impact']['affected_components'])
     if assessment['partial']: omissions.append('assessment')
     if detail['measurement_plan']['partial']: omissions.append('measurement_history')
     if len(canonical(handoff).encode())>4096:
         handoff = {'status':'unavailable'}
         omissions.append('handoff')
     status = _pick(detail['status'],'work verification adoption sharing')
+    # A single row larger than a page cannot be delivered by any cursor.
+    omissions.extend(name for name, values in groups.items() if values and (
+        ROW_LIMIT <= 0 or any(len(canonical(row).encode())+1 > SECTION_LIMIT for row in values)))
     partial = bool(omissions)
-    result = dict(schema='engineering-brief-v1', target=target, purpose=purpose, **sections,
+    result = dict(schema='engineering-brief-v1', target=target, purpose=purpose, counts={k:len(v) for k,v in groups.items()},
         partial=partial, omitted=omissions, status=status, handoff=handoff,
         measurement_outcome=outcome(rows,partial), formal_adoption=False,
         sources={'state':{'command':'get_development_state','state_id':state['id']},
@@ -215,9 +242,11 @@ def build(core, s, actor, detail, session, assessment, purpose):
                  'evidence_command':'read_artifact_batch'},
         boundary='Measurements cover declared scope only. Resolve gaps separately. A handoff is not adoption.')
     # No ledger sequence in the basis. Unrelated writes cannot invalidate an unchanged decision.
-    fingerprint = digest([result, authority(s,actor,session), assessment['id'], detail['measurement_plan'],
+    fingerprint = digest([result, groups, authority(s,actor,session), assessment['id'], detail['measurement_plan'],
                           detail['tool_inputs'], session.get('generation'), change.get('version'),
                           (signal or {}).get('revision_id')])
+    sections, more, next_page = _page(groups,actor,fingerprint,page)
+    result.update(sections, next_page=next_page, remaining_sections=more)
     result['engineering_basis'] = None if partial else dict(state_id=state['id'],purpose=purpose,
         baseline_state_id=assessment['baseline_state_id'], fingerprint=fingerprint)
     return result

@@ -2,7 +2,7 @@
 import hashlib
 import json
 import stat
-from collections import deque
+from .measurement_lineage import History
 
 from .manifest_store import file_info
 from .model import Fault, canonical, digest, require
@@ -10,10 +10,11 @@ from .physical_evidence import evaluate, measurement_check, scoped_measurement_p
 from .requirement_traceability import stale_refs
 from . import measurement_scope, feature_provenance
 
-MAX_STATES = 32
-MAX_ROWS = 64
+# Safety limits on the actual computation. Presentation has a separate budget.
+MAX_STATES = 4096
+MAX_ROWS = 2048
 MAX_ROW_BYTES = 32768
-MAX_VIEW_BYTES = 131072
+MAX_VIEW_BYTES = 4 * 1024**2
 MAX_VERIFICATION_BYTES = 4 * 1024 * 1024
 
 
@@ -211,38 +212,15 @@ def _artifact_access(service, actor, con, revision):
 
 
 def _lineage(service, s, actor, con, target):
-    pending = deque([target['id']])
-    states = {}
-    while pending and len(states) < MAX_STATES:
-        sid = pending.popleft()
-        if sid in states: continue
-        st = s.get('dev_states', {}).get(sid)
-        if not st or st['session_id'] != target['session_id']: continue
-        try:
-            for ref in st['context'].get('requirement_refs', []):
-                service.zone_write(actor, s['revisions'][ref['revision_id']]['zone'])
-                service.zone_write(actor, s['entries'][ref['requirement_id']]['zone'])
-            _artifact_access(service, actor, con, st['snapshot'])
-        except Fault:
-            # An unseen parent may supersede an earlier accessible observation.
-            return states, True
-        states[sid] = st['parents']
-        if len(st['parents']) > MAX_STATES: return states, True
-        pending.extend(st['parents'])
-    return states, bool(set(pending) - states.keys())
+    def authorize(st):
+        for ref in st['context'].get('requirement_refs', []):
+            service.zone_write(actor, s['revisions'][ref['revision_id']]['zone'])
+            service.zone_write(actor, s['entries'][ref['requirement_id']]['zone'])
+        _check(_artifact_access(service, actor, con, st['snapshot']), 'source_artifact_unavailable')
 
-
-def _ancestor_sets(states):
-    ancestors = {}
-    for sid in states:
-        pending = list(states[sid]); found = set()
-        while pending:
-            parent = pending.pop()
-            if parent not in found and parent in states:
-                found.add(parent)
-                pending.extend(states[parent])
-        ancestors[sid] = found
-    return ancestors
+    history = History(target['id'])
+    history.read(s['dev_states'], target['session_id'], authorize, MAX_STATES)
+    return history
 
 
 def _artifacts_available(service, actor, con, row):
@@ -427,26 +405,20 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
     try:
         session = service._dev_session(s, actor, state['session_id'])
         target_available = _artifact_access(service,actor,con,state['snapshot'])
-    except Fault: return result
+    except Fault:
+        return {**result, 'partial':True, 'required':[]}
     rows = []
     if con.execute('SELECT 1 FROM records WHERE collection=? AND session_id=? LIMIT 1',
                    ('runner_measurements',session['id'])).fetchone():
-        states, result['partial'] = _lineage(service, s, actor, con, state)
-        ancestors = _ancestor_sets(states)
-        # Seek newest first on each state's index. Even arbitrarily many prior
-        # attempts do not require SQL to sort or materialize the history.
-        for sid in states:
-            rows.extend(con.execute("SELECT id FROM records WHERE collection='runner_measurements' "
-                "AND state_id=? ORDER BY created_seq DESC,id DESC LIMIT ?", (sid,MAX_ROWS+1-len(rows))))
-            if len(rows) > MAX_ROWS:
-                result['partial'] = True
-                break
+        history = _lineage(service, s, actor, con, state)
+        rows = history.records(con, MAX_ROWS)
+        result['partial'] = history.partial
     # A later terminal submission with missing logs can invalidate an earlier
     # capture. Its recipe digest is sufficient: never borrow names from another
     # session, sibling, or unreadable artifact to describe that submission.
     known = {}
     candidates = []
-    for (rid,) in rows[:MAX_ROWS]:
+    for (rid,) in rows:
         row = s['runner_measurements'][rid]
         try:
             available = _artifacts_available(service, actor, con, row)
@@ -487,7 +459,11 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
     context_hash = digest(state['context'])
     evidence_files = _EvidenceFiles(service.store)
     for versions in grouped.values():
-        newest_states = [sid for sid in versions if not any(sid in ancestors[other] for other in versions)]
+        newest_states = history.frontier(versions)
+        if history.partial:
+            result['partial'] = True
+        if not newest_states:
+            continue
         latest = [versions[sid] for sid in newest_states]
         if any(available is None for _,available in latest):
             result['partial'] = True
@@ -541,12 +517,13 @@ def measurement_plan(service, s, actor, con, state, manifest, engineering):
                     item['reasons'] = [x for x in item['reasons'] if x!='criterion_changed']
                 proof = row.get('scope_evidence')
                 if proof and row['state_id']!=state['id']:
-                    for mid in ancestors[state['id']]:
-                        if row['state_id'] in ancestors.get(mid,()):
-                            ref = file_info(con,s['dev_states'][mid]['snapshot'],proof['declared']['subject_path'])
-                            if not ref or ref['hash']!=proof['subject_sha256']:
-                                item['reasons'].append('intervening_assembly_change')
-                                break
+                    for mid in history.intermediates(row['state_id']):
+                        ref = file_info(con,s['dev_states'][mid]['snapshot'],proof['declared']['subject_path'])
+                        if not ref or ref['hash']!=proof['subject_sha256']:
+                            item['reasons'].append('intervening_assembly_change')
+                            break
+                    if history.partial:
+                        result['partial'] = True
             except (Fault, ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError) as exc:
                 item['reasons'].append(exc.code if isinstance(exc, Fault) else 'scope_unavailable')
         if not item['reasons'] or (available and row.get('scope_evidence')):

@@ -5,6 +5,10 @@ from .model import canonical, digest
 
 LIMIT = 30
 BUDGET = 24576
+MAX_VIEWS = 2048
+MAX_FIELDS = 4096
+MAX_SCAN_BYTES = 4 * 1024**2
+MAX_IMPACTS = 4096
 
 
 def subject(ident, namespace='hierarchy'):
@@ -12,16 +16,40 @@ def subject(ident, namespace='hierarchy'):
 
 
 def _observations(service, s, actor, state, manifest, con, seq, unknowns):
-    # Callers also fingerprint the complete assessment, not just its ID. A
-    # global ledger watermark would stale every in-flight review on its own
-    # claim event. Aggregate only source metadata for this authorized state;
-    # evidence payload retrieval remains limited to one bounded page.
+    # Pin the watermark and walk the state index. Network page boundaries
+    # affect the preview only. An exhausted safety budget affects the decision.
     seq = con.execute('SELECT COALESCE(MAX(created_seq),0) FROM records WHERE collection=? AND state_id=? AND created_seq<=?',
         ('evidence_views',state['id'],seq)).fetchone()[0]
-    page = service.cmd_query_evidence(s, actor, {'state_id':state['id'], 'as_of_seq':seq, 'limit':LIMIT}, [], None, con)
-    groups = defaultdict(list); fields_scanned=0; fields_omitted=0; sources=[]
-    for item in page['items']:
+    query = {'state_id':state['id'], 'as_of_seq':seq, 'limit':LIMIT}
+    groups = defaultdict(list)
+    sources = []
+    fields_scanned = fields_omitted = 0
+    unread = False
+    remaining_bytes = MAX_SCAN_BYTES
+    next_request = None
+
+    def views():
+        nonlocal next_request
+        request = query
+        while True:
+            page = service.cmd_query_evidence(s, actor, request, [], None, con)
+            if request is query and page['next']:
+                next_request = {**query, 'after':page['next']}
+            yield from page['items']
+            if not page['next']:
+                return
+            request = {**query, 'after':page['next']}
+
+    for item in views():
+        if len(sources) >= MAX_VIEWS:
+            unread = True
+            break
         view = service.cmd_get_evidence_view(s, actor, {'view_id':item['id']}, [], None, con)
+        remaining_bytes -= len(canonical(view).encode())
+        if remaining_bytes < 0 or fields_scanned + len(view['fields']) > MAX_FIELDS:
+            fields_omitted += len(view['fields'])
+            unread = True
+            break
         sources.append([view['id'],digest(view)])
         valid = []
         for source in view['sources']:
@@ -29,9 +57,7 @@ def _observations(service, s, actor, state, manifest, con, seq, unknowns):
             service.zone_write(actor, artifact['zone'])
             valid.append(artifact['data']['files'].get(source['path'],{}).get('hash') == source['sha256']
                 and manifest.get(source['path'],{}).get('hash') == source['sha256'])
-        remaining=max(0,200-fields_scanned)
-        fields_omitted+=max(0,len(view['fields'])-remaining)
-        for field in view['fields'][:remaining]:
+        for field in view['fields']:
             fields_scanned+=1
             source = view['sources'][field['source_index']]
             row = {k:field[k] for k in ('value','classification','method','unit','frame','time_basis') if k in field}
@@ -48,10 +74,11 @@ def _observations(service, s, actor, state, manifest, con, seq, unknowns):
         if view['missing']:
             unknowns.append({'reason':'capture_missing', 'view_id':view['id'], 'state_id':state['id'],
                 'request':{'view_id':view['id']}})
-    query = {'state_id':state['id'], 'as_of_seq':seq, 'limit':LIMIT}
-    coverage = {'source_fingerprint':digest(sources), 'views_scanned':len(page['items']), 'fields_scanned':fields_scanned, 'fields_omitted':fields_omitted, 'as_of_seq':seq, 'request':query,
-        'next_request':{**query,'after':page['next']} if page['next'] else None}
-    if not page['items']: unknowns.append({'reason':'no_evidence_views', 'state_id':state['id']})
+    coverage = {'source_fingerprint':digest(sources), 'views_scanned':len(sources),
+        'fields_scanned':fields_scanned, 'fields_omitted':fields_omitted, 'as_of_seq':seq,
+        'request':query, 'next_request':next_request, 'unexamined':unread}
+    if not sources and not unread:
+        unknowns.append({'reason':'no_evidence_views', 'state_id':state['id']})
     return groups, coverage
 
 
@@ -107,14 +134,14 @@ def _impacts(old, new, changes, baseline_id, state_id):
     for ident,paths in sorted(inputs.items()):
         if paths & changed:queue.append((ident,sorted(paths & changed),[]))
     partial=False
-    while queue and len(found)<LIMIT:
+    while queue and len(found)<MAX_IMPACTS:
         ident,paths,via=queue.popleft()
         if ident in found:continue
         found[ident]={'target':subject(ident,'engineering_component'),'changed_inputs':paths,'via':via,
             'check_ids':sorted({c['id'] for eng in (old,new) for c in eng['checks'] if ident in c['components']}),
             'basis':{'baseline_state_id':baseline_id,'state_id':state_id},
             'meaning':'Potential impact through declared input bindings and dependencies; checks remain authoritative'}
-        if len(via)>=10 and graph[ident]:
+        if len(via)>=64 and graph[ident]:
             partial=True; continue
         for edge in graph[ident]:
             queue.append((edge['dependent'],paths,via+[edge]))
@@ -132,10 +159,13 @@ def build(service, s, actor, before, after, left_manifest, right_manifest, old, 
         'components':[subject(i,'engineering_component') for i in c['components']],
         'reasons':c['reasons'],'evidence':c['evidence'],
         'request':{'state_id':after['id']}} for c in checks if c['id'] in relevant or c['required']]
+    incomplete = bool(lc.get('unexamined') or rc.get('unexamined') or lc['fields_omitted']
+        or rc['fields_omitted'] or impact_partial or any(x['reason']=='value_omitted' for x in unknowns))
     result={'version':1,'mode':'state_comparison','intent_prediction_supported':False,
         'baseline_state_id':before['id'],'state_id':after['id'],'fields':fields,'impacts':impacts,
         'check_obligations':obligations,'unknowns':unknowns,'conflicts':conflicts,
-        'coverage':{'before':lc,'after':rc,'partial':bool(lc['next_request'] or rc['next_request'] or lc['fields_omitted'] or rc['fields_omitted'] or impact_partial or any(x['reason']=='value_omitted' for x in unknowns))},
+        'coverage':{'before':lc,'after':rc,'decision_partial':incomplete,
+                    'partial':bool(incomplete or lc['next_request'] or rc['next_request'])},
         'limitations':['Submitted extraction semantics and dependency completeness are not independently certified.',
             'Equal field names within a profile/subject are declared correspondence, not native object matching.',
             'Missing observations do not prove physical addition or removal; incompatible dimensions are not converted.',
