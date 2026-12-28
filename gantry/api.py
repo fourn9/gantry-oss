@@ -36,8 +36,10 @@ class _Surface(Client):
         return self.call('get_tool_inputs',dict(project_id=project_id,snapshot=snapshot))
 
     def context(self, state_id, *, baseline_state_id=None, purpose=None, with_cursor=False, since=None,
-                progress_path=None):
+                progress_path=None, page=None):
         args = {'state_id':state_id}
+        if page is not None:
+            args['page'] = page
         if progress_path is not None:
             args['progress_path'] = progress_path
         if purpose is not None:
@@ -49,6 +51,35 @@ class _Surface(Client):
         if baseline_state_id:
             args['baseline_state_id'] = baseline_state_id
         return self.call('get_engineering_context',args)
+
+    def tool_revision(self, project_id, source, object_id, *, revision=None, job_id=None):
+        args = dict(project_id=project_id,source=source,object_id=object_id)
+        if revision is not None:
+            args['revision'] = revision
+        if job_id is not None:
+            args['job_id'] = job_id
+        return self.call('get_tool_revision',args)
+
+    def change_trace(self, *, change_id=None, state_id=None, offset=0, limit=20):
+        require((change_id is None) != (state_id is None), 'invalid_input', 'Name one change or state')
+        scope = dict(change_id=change_id) if change_id is not None else dict(state_id=state_id)
+        return self.call('get_change_trace',dict(scope,offset=offset,limit=limit))
+
+    def work_phase(self, change_id, state_id, action, *, key, phase=None, span_id=None, parent_id=None):
+        args = dict(change_id=change_id,state_id=state_id,action=action)
+        args.update({k:v for k,v in dict(phase=phase,span_id=span_id,parent_id=parent_id).items() if v is not None})
+        return self.call('record_work_phase',args,key)
+
+    def calculation_options(self, state_id, *, plan_path, check_id, recipe, goals, strategy='combined'):
+        return self.call('get_calculation_options',dict(state_id=state_id,plan_path=plan_path,
+                         check_id=check_id,recipe=recipe,goals=goals,strategy=strategy))
+
+    def record_calculation_comparison(self, options, *, key):
+        """Submit the original question and fingerprint. Core recomputes all answers."""
+        require(options.get('fingerprint'), 'stale_basis', 'Refresh calculation options first')
+        args = {k:options[k] for k in ('state_id','plan_path','check_id','recipe','strategy')}
+        args['goals'] = [{k:g[k] for k in ('id','value','unit','tolerance')} for g in options['goals']]
+        return self.call('record_calculation_comparison',dict(args,if_fingerprint=options['fingerprint']),key)
 
 
 class EngineeringClient(_Surface):
@@ -100,9 +131,10 @@ class EngineeringClient(_Surface):
                                                   station=station,stage=stage),key)
 
     def request_check(self, state_id, *, recipe, recipe_hash, verdict_file, title, rationale, acceptance, key,
-                      engineering_basis=None):
+                      engineering_basis=None, measurement=None):
         return self.call('request_engineering_check',dict(state_id=state_id,recipe=recipe,recipe_hash=recipe_hash,
                          verdict_file=verdict_file,title=title,rationale=rationale,acceptance=acceptance,
+                         **({'measurement':measurement} if measurement is not None else {}),
                          **({'engineering_basis':engineering_basis} if engineering_basis is not None else {})),key)
 
 
@@ -124,17 +156,24 @@ class PlatformClient(_Surface):
         return self.call('record_production_event',observation,key or 'observation:'+digest(observation))
 
     def submit_revision(self, project_id, source, object_id, revision, expected_revision, files, *,
-                        category, summary, key=None):
+                        category, summary, key=None, job_id=None, attempts=None):
         args = dict(project_id=project_id,source=source,object_id=object_id,revision=revision,
                     expected_revision=expected_revision,category=category,summary=summary,
                     files={path:base64.b64encode(content).decode('ascii') for path,content in files.items()})
+        if job_id is not None:
+            args['job_id'] = job_id
+        if attempts is not None:
+            args['attempts'] = attempts
         return self.call('submit_tool_revision',args,key or 'tool:'+digest(args))
 
     def events(self, project_id, *, after=0, limit=50):
         return self.call('project_events',dict(project_id=project_id,after=after,limit=limit))
 
-    def compose(self, project_id, mounts, *, freshness, summary, key):
-        inputs = [dict(mount=k,revision_id=v) for k,v in sorted(mounts.items())]
+    def compose(self, project_id, mounts, *, freshness, summary, key, jobs=None):
+        jobs = {} if jobs is None else jobs
+        require(isinstance(jobs,dict) and set(jobs)<=set(mounts),'invalid_input','Job needs a matching mount')
+        inputs = [dict(mount=k,revision_id=v,**({'job_id':jobs[k]} if k in jobs else {}))
+                  for k,v in sorted(mounts.items())]
         return self.call('compose_tool_inputs',dict(project_id=project_id,inputs=inputs,
                          freshness=freshness,summary=summary),key)
 

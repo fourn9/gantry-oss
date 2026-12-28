@@ -7,6 +7,30 @@ the reviewer on separate credentials. Use a fresh idempotency key per write,
 retaining the key on a delivery retry. The service records engineering evidence.
 Final adoption follows the existing review and adoption process.
 
+## Choose a client and credential
+
+Use `EngineeringClient` or the `engineering` MCP profile for an agent assigned
+to the session. A caller with suitable rights can also use the Platform HTTP
+surface. The `service-platform` import role and `platform` MCP tool list do
+not grant inspection, timing or calculation access. An SDK method alone
+does not confer permission. Keep imports and engineering actions separate.
+
+```python
+from gantry.api import EngineeringClient
+
+agent = EngineeringClient(url, engineering_token)
+trace = agent.change_trace(change_id=change_id)
+brief = agent.context(state_id, purpose="verify")
+if brief.get("next_page"):
+    following = agent.context(state_id, purpose="verify", page=brief["next_page"])
+```
+
+With `PlatformClient.submit_revision`, pass the import's `job_id` and optional
+`attempts`. Read a specific import with
+`tool_revision(project_id, source, object_id, job_id=job_id)` and pin the
+same job on `compose` with `jobs={mount: job_id}`. A tool attempt provides
+history, never an independent inspection.
+
 ## Register the inspection up front
 
 List physical plans in the state's `context.measurement_plans`. A conventional
@@ -141,7 +165,7 @@ Viewing a brief or replaying records grants no additional access.
 
 ## Track time and provenance
 
-With the Engineering or Platform profile, call `record_work_phase` for a
+With a permitted engineering identity, call `record_work_phase` for a
 specific change and state. The examples are the operation arguments.
 
 ```json
@@ -213,6 +237,9 @@ positive bounded decimal strings. Use `get_calculation_options` with
 `history` uses a qualified supervised value, and `combined` offers both.
 Record the goals by repeating the request with the returned `fingerprint`
 as `if_fingerprint` on `record_calculation_comparison`.
+In Python, pass the complete `agent.calculation_options(...)` response
+to `agent.record_calculation_comparison(options, key=key)`. The service
+recomputes the comparison and rejects an obsolete fingerprint.
 
 Reusing an actual value requires the same state, recipe, authority and intact
 scope. A value outside one target can inform another. Formula and history
