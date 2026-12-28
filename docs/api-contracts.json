@@ -1119,7 +1119,7 @@
     }
   },
   "capture_artifact": {
-    "description": "Store base64 bytes (32 MiB/file, 64 MiB/request) or assemble ordered saved file parts. No nested parts. Up to 10000 logical files and 1 GiB total.",
+    "description": "Store base64 bytes (32 MiB/file, 64 MiB/request) or assemble ordered parts. Optional parent binds a change head and explicit removals. No nested parts. Up to 10000 logical files and 1 GiB total.",
     "schema": {
       "additionalProperties": false,
       "properties": {
@@ -1171,6 +1171,50 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "parent": {
+          "additionalProperties": false,
+          "properties": {
+            "change_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "link_plain": {
+              "type": "boolean"
+            },
+            "manifest_sha256": {
+              "maxLength": 64,
+              "minLength": 64,
+              "type": "string"
+            },
+            "receipt_only": {
+              "type": "boolean"
+            },
+            "remove": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 10000,
+              "type": "array"
+            },
+            "revision_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "change_id",
+            "version",
+            "revision_id",
+            "manifest_sha256",
+            "remove"
+          ],
+          "type": "object"
         },
         "source": {
           "type": "object"

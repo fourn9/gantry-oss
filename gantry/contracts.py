@@ -46,12 +46,18 @@ register('record', {'type': S, 'zone': S, 'data': O, 'id': S, 'expected_revision
                     'retracted': {'type': 'boolean'}, 'source_id': S, 'source_event_id': S}, ['type', 'data'],
          'Record an artifact reference, observation, result, operation or question. Cannot change an adopted design.')
 register('capture_artifact', {'files': {'type': 'object', 'additionalProperties': {'type': 'string'}},
+                            'parent': {'type':'object','additionalProperties':False,
+                                'properties':{'change_id':S,'version':I,'revision_id':S,
+                                    'manifest_sha256':{**S,'minLength':64,'maxLength':64},
+                                    'remove':{**A,'maxItems':10000},'link_plain':{'type':'boolean'},
+                                    'receipt_only':{'type':'boolean'}},
+                                'required':['change_id','version','revision_id','manifest_sha256','remove']},
                             'assembled_files': {'type': 'object', 'additionalProperties': {
                                 'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': {
                                     'type': 'object', 'required': ['revision_id', 'path'],
                                     'properties': {'revision_id': S, 'path': S}, 'additionalProperties': False}}},
                             'zone': S, 'source': O, 'capture_scope': S, 'missing_dependencies': A}, ['files'],
-         'Store base64 bytes (32 MiB/file, 64 MiB/request) or assemble ordered saved file parts. No nested parts. Up to 10000 logical files and 1 GiB total.')
+         'Store base64 bytes (32 MiB/file, 64 MiB/request) or assemble ordered parts. Optional parent binds a change head and explicit removals. No nested parts. Up to 10000 logical files and 1 GiB total.')
 register('restore_artifact', {'revision_id': S, 'metadata_only': {'type': 'boolean'},
          'check_inputs': {'type':'object', 'properties':{'plan_path':S,'plan_sha256':S,'check_id':S},
                           'required':['plan_path','plan_sha256','check_id'],'additionalProperties':False}}, ['revision_id'],

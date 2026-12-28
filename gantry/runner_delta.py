@@ -3,7 +3,7 @@
 There is no client-specified parent, patch dictionary, list of deletions or
 arbitrary source revision. Never use this mode for a general editing command.
 """
-import stat
+from .artifact_parent import bound_artifact, verify_files
 from .development import in_scope
 from .model import digest, require, uid
 from .physical_evidence import measurement_check
@@ -27,41 +27,6 @@ def selection(core, revision, args):
     return dict(revision_id=revision['revision_id'],manifest=dict(files=selected),
                 report=check['report'], prior_report=files.get(check['report'],{}).get('hash'),
                 missing=[path for path in paths if path not in files])
-
-
-def _bound_artifact(core,s,actor,revision,zone):
-    artifact = core._dev_artifact(s,revision)
-    current = s['entries'].get(artifact['id'])
-    require(current and current['zone']==zone==artifact['zone'],
-            'scope_denied','Publication may not inherit another zone')
-    core.zone_write(actor,zone)
-    return artifact['data']['files']
-
-
-def _verify_files(core,s,actor,zone,files):
-    """A mutable local blob store cannot certify integrity from size or mtime."""
-    sources = {}
-    checked = set()
-    for info in files.values():
-        for part in info.get('chunks',[]):
-            ref = part['revision_id']
-            if ref not in sources:
-                sources[ref] = _bound_artifact(core,s,actor,ref,zone)
-            original = sources[ref].get(part['path'])
-            require(original and 'chunks' not in original and original['hash']==part['hash']
-                    and original['size']==part['size'], 'integrity_error','Inherited part mismatch')
-        identity = digest(info)
-        if identity in checked:
-            continue
-        for part in core.store.file_parts(info):
-            try:
-                mode = (core.store.blobs/part['hash']).lstat().st_mode
-            except OSError:
-                mode = 0
-            require(stat.S_ISREG(mode),'artifact_missing','Inherited evidence is unavailable')
-        for _ in core.store.verified_parts(info):
-            pass
-        checked.add(identity)
 
 
 def materialize(core,s,actor,e,d,a,effects,con):
@@ -97,16 +62,16 @@ def materialize(core,s,actor,e,d,a,effects,con):
             and in_scope(report,c['write_scope']) and in_scope(report,d['write_scope']),
             'scope_denied','Only this execution’s single declared report can be published')
     zone = d['zone']
-    original = _bound_artifact(core,s,actor,e['input_snapshot'],zone)
-    raw = _bound_artifact(core,s,actor,step['snapshot'],zone)
+    original = bound_artifact(core,s,actor,e['input_snapshot'],zone)
+    raw = bound_artifact(core,s,actor,step['snapshot'],zone)
     require(a.get('logs_snapshot'),'evidence_invalid','Final receipt is required')
-    logs = _bound_artifact(core,s,actor,a['logs_snapshot'],zone)
+    logs = bound_artifact(core,s,actor,a['logs_snapshot'],zone)
     require(raw['observation.bin']['hash']==row['report_sha256'] and all(
         raw[k]['hash']==logs.get(k,{}).get('hash') for k in ('recipe.json','measurement.json','receipt.json')),
         'evidence_invalid','Final receipt differs from registered evidence')
-    _verify_files(core,s,actor,zone,original)
-    _verify_files(core,s,actor,zone,raw)
-    _verify_files(core,s,actor,zone,logs)
+    verify_files(core,s,actor,zone,original)
+    verify_files(core,s,actor,zone,raw)
+    verify_files(core,s,actor,zone,logs)
     files = {**original,report:raw['observation.bin']}
     require(len(files)<=10000 and sum(f['size'] for f in files.values())<=1024**3,
             'acquisition_limit','Output exceeds saved artifact limits')

@@ -143,17 +143,19 @@ def file_info(con,revision,path):
     return Tree(con).get(row[0],path) if row else None
 
 
-def index_child(con, revision, before, after, paths):
+def index_child(con, revision, before, after, paths, *, removed=frozenset()):
     """Seed the losslessly verified encoding from the exact parent, including provenance changes."""
     parent = con.execute('SELECT root FROM artifact_roots WHERE revision_id=?',(revision,)).fetchone()
     if parent is None:  # Pre-index ledgers take the ordinary full packing path.
         return
     names = set(paths)
-    require(before.keys() <= after.keys() and names <= after.keys()
+    require(before.keys() - after.keys() == removed and names <= after.keys()
             and all(name in names or before.get(name)==value for name,value in after.items()),
-            'integrity_error','A derived report cannot remove or alter other paths')
+            'integrity_error','A derived snapshot cannot remove or alter undeclared paths')
     tree = Tree(con)
     root = parent[0]
+    for name in sorted(removed):
+        root = tree.update(root,name,None)
     for name in sorted(names):
         root = tree.update(root,name,after[name])
     require(dict(tree.items(root))==after,'integrity_error','Derived manifest mismatch')

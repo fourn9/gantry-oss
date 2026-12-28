@@ -54,18 +54,28 @@ def publish(client,state_id,change_id,version,bundle_path,key, *, object_id=None
     files={prefix+'payload/'+name:base64.b64encode(raw).decode() for name,raw in bundle['files'].items()}
     files[prefix+'manifest.json']=base64.b64encode(canonical(manifest).encode()).decode()
     from ..development import in_scope
-    require(all(in_scope(p,change['write_scope']) for p in files),'scope_denied','Import paths outside approved write scope')
+    removed = sorted(p for p in before['manifest'] if p.startswith(prefix) and p not in files)
+    require(all(in_scope(p,change['write_scope']) for p in [*files,*removed]),
+            'scope_denied','Import paths outside approved write scope')
+    require(len(before['manifest'].keys() | files.keys())-len(removed)<=10000,
+            'acquisition_limit','Import would exceed the snapshot limit')
     request={'files':files,'zone':session['zone'], 'capture_scope':'selected_external_source',
         'source':{'provider':manifest['provider'],'source_id':source_id,'capture_hash':digest(manifest),**binding},
         'missing_dependencies':manifest['missing']}
     raw=client.call('capture_artifact',request,key+':raw:'+digest(request))
     # Same-source files absent from the new capture are removed, other project files survive.
-    assembled={name:([{'revision_id':part['revision_id'],'path':part['path']} for part in info['chunks']]
-                    if 'chunks' in info else [{'revision_id':state['snapshot'],'path':name}])
-               for name,info in before['manifest'].items() if not name.startswith(prefix)}
-    assembled.update({name:[{'revision_id':raw['revision_id'],'path':name}] for name in files})
-    combined=client.call('capture_artifact',{'files':{},'assembled_files':assembled,'zone':session['zone'],
-        'capture_scope':'development_state_with_external_capture','missing_dependencies':manifest['missing']},key+':merge:'+digest(assembled))
+    assembled={name:[{'revision_id':raw['revision_id'],'path':name}] for name in files}
+    merge = {'files':{},'assembled_files':assembled,'zone':session['zone'],
+        'capture_scope':'development_state_with_external_capture','missing_dependencies':manifest['missing']}
+    if before.get('parent_capture_version')==1:
+        merge['parent'] = dict(change_id=change_id,version=version,revision_id=state['snapshot'],
+                               manifest_sha256=digest(before['manifest']),remove=removed,
+                               link_plain=True,receipt_only=True)
+    else:
+        assembled.update({name:([{'revision_id':part['revision_id'],'path':part['path']} for part in info['chunks']]
+                        if 'chunks' in info else [{'revision_id':state['snapshot'],'path':name}])
+                   for name,info in before['manifest'].items() if not name.startswith(prefix)})
+    combined=client.call('capture_artifact',merge,key+':merge:'+digest(merge))
     sources[source_id]={**binding,'provider':manifest['provider'],'manifest_path':prefix+'manifest.json',
         'capture_hash':digest(manifest),'requirement_refs':refs,'verification':'unverified',
         'source_revision':manifest['source_revision'],'missing':manifest['missing']}

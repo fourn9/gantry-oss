@@ -85,7 +85,7 @@ class ContinuityMixin:
         return state
 
     def cmd_get_development_state(self, s, actor, a, fx, n, con):
-        return self._development_view(s,actor,a['state_id'],con,preview=True)
+        return dict(self._development_view(s,actor,a['state_id'],con,preview=True),parent_capture_version=1)
 
     def _development_view(self, s, actor, state_id, con, *, preview):
         state = self._continuity_state(s, actor, state_id)
@@ -171,6 +171,10 @@ class ContinuityMixin:
         change = self._change(s, actor, a); self.allowed(actor, 'record')
         base = self._continuity_state(s, actor, change['base_state'])
         previous = self._continuity_state(s, actor, change['head'])
+        artifact = self._dev_artifact(s,a['snapshot'])
+        if 'inheritance' in artifact['data'] and a['snapshot']!=previous['snapshot']:
+            from .artifact_parent import confirm
+            confirm(self,s,actor,change,artifact)
         changed = self._changed(s, base['snapshot'], a['snapshot'])
         require(all(in_scope(p, change['write_scope']) for p in changed), 'scope_denied', 'Changes outside declared scope')
         for wid in a.get('work_ids', []):
