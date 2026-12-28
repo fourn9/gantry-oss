@@ -2582,6 +2582,11 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "job_id": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
               "mount": {
                 "maxLength": 160,
                 "minLength": 1,
@@ -6760,6 +6765,11 @@
         },
         "intent": {
           "type": "object"
+        },
+        "job_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
         },
         "object_id": {
           "maxLength": 160,
@@ -15583,6 +15593,11 @@
         },
         "intent": {
           "type": "object"
+        },
+        "job_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
         },
         "object_id": {
           "maxLength": 160,

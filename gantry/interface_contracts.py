@@ -31,11 +31,11 @@ TOOL = {**PROJECT, 'source':ID, 'object_id':ID}
 upload = CONTRACTS['upload_project_files']['schema']['properties']
 REVISION = {**TOOL,'revision':ID,'expected_revision':NULL_ID,'summary':TEXT,
             'category':upload['category'],'files':upload['files']}
-register('submit_tool_revision', REVISION, REVISION,
+register('submit_tool_revision', {**REVISION,'job_id':ID}, REVISION,
          'Import a full saved source revision with expected predecessor and exact file bytes. No automatic selection.')
-register('get_tool_revision', {**TOOL,'revision':ID}, TOOL,
+register('get_tool_revision', {**TOOL,'revision':ID,'job_id':ID}, TOOL,
          'Resolve an immutable customer-tool revision or its latest imported version to a project snapshot.')
-INPUTS = {**PROJECT, 'inputs':items(fields({'mount':ID,'revision_id':ID}),1,32),
+INPUTS = {**PROJECT, 'inputs':items(fields({'mount':ID,'revision_id':ID,'job_id':ID},['mount','revision_id']),1,32),
           'summary':TEXT, 'freshness':{'enum':['require_latest','pinned']}}
 register('compose_tool_inputs', INPUTS, INPUTS,
          'Compose saved project sources under distinct directories. Choose latest-import checking or pinned history.')

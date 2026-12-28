@@ -112,7 +112,10 @@ def _origin(key, entry, manifest, read):
     path = 'imports/'+key+'/manifest.json'
     verify(entry.get('manifest_path')==path and entry.get('source_revision'),'source_revision_missing')
     data = strict(read(path))
-    verify(entry['capture_hash']==digest(data) and data['source_id']==key
+    if 'object_id' in entry or 'native_source_id' in entry:
+        verify(entry['object_id']==key and entry['content_sha256']==digest(data['files'])
+               and entry['job_id'] and entry['native_source_id'],'external_origin_mismatch')
+    verify(entry['capture_hash']==digest(data) and data['source_id']==entry.get('native_source_id',key)
            and all(entry[k]==data[k] for k in ('provider','requirement_refs','source_revision','missing')),
            'external_origin_mismatch')
     return data

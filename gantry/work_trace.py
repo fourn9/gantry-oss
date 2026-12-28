@@ -84,6 +84,21 @@ def view(core,s,actor,a):
         spans = list(records_for(s.get('dev_work_spans',{}),'state_id',state['id']))
     for sid in set(states) | {item['state_id'] for item in spans}:
         core._continuity_state(s,actor,sid)
+    imports = []
+    for sid in states:
+        current = s['dev_states'][sid]
+        sources = current['context']['environment'].get('external_sources',{})
+        if not isinstance(sources,dict):
+            continue
+        previous = {}
+        if current['parents'] and 'change_id' in a:
+            parent = core._continuity_state(s,actor,current['parents'][0])
+            previous = parent['context']['environment'].get('external_sources',{})
+        for key, row in sorted(sources.items()):
+            if not isinstance(row,dict) or (isinstance(previous,dict) and previous.get(key)==row):
+                continue
+            imports.append(dict(state_id=sid,object_id=key, **{k:row[k] for k in
+                ('provider','source_revision','job_id','native_source_id','capture_hash') if k in row}))
     ids, attempts = set(states),[]
     for e in records_for(s.get('dev_executions',{}),'session_id',session['id']):
         if e.get('input_state') not in ids:
@@ -105,5 +120,6 @@ def view(core,s,actor,a):
     return dict(session_id=session['id'],times=times(spans),
                 attempts=attempts[offset:offset+limit],spans=spans[offset:offset+limit],
                 states=states[offset:offset+limit],as_of_seq=s['seq'],
-                next_offset=offset+limit if offset+limit<max(len(states),len(attempts),len(spans)) else None,
+                imports=imports[offset:offset+limit],
+                next_offset=offset+limit if offset+limit<max(len(states),len(attempts),len(spans),len(imports)) else None,
                 timing_scope='Per-attempt durations are worker-reported. They overlap Ledger spans and must not be added.')
