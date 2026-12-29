@@ -1,14 +1,38 @@
-# Gantry
+# Gantry · Agentic robotics development
 
-**A shared place for people and agents to develop robot hardware and software.**
+Use an AI coding agent to change a robot's design and control code together. Gantry keeps the files, the reason for the change and the test result on the same revision. A person reviews the draft and decides whether to adopt it.
 
-Keep working in your CAD tools, editor and simulator. Use Gantry to share unfinished changes, preserve their context, and let another person or agent continue from the same version.
+[Try the browser demo](https://gantryrobotics.org/demo/) · [日本語で試す](https://gantryrobotics.org/ja/demo/) · [Run a local check](#a-2-mm-camera-shift) · [Connect an agent](#connect-your-local-agent)
 
-[Try the demo](https://gantryrobotics.org/demo/) · [Get started](#get-started) · [Tool support](#tool-support) · [Documentation](#documentation)
+## What can I delegate?
 
-The [website and demo source](website/README.md) includes local preview and test instructions.
+1. **Change a design parameter.** Connect Claude Code, Codex or your own client over [project MCP](docs/EXTERNAL_AGENT_PROGRESS.md). Limit which files the agent can edit and which tests it can run.
+2. **Update the robot control code.** Let the agent check a candidate against the saved design. If a teammate changes the revision, the agent must read it again before editing.
+3. **Review the evidence.** Inspect the inputs and the result before accepting a change. For a larger project, you can also capture a [saved ROS 2 recording or supported MuJoCo simulation checkpoint](docs/ROBOTICS-CONNECTORS.md) for review.
 
-The demo uses invented, browser-only data. Local operation is the supported starting point. Install the wheel from the [latest packaged release](https://github.com/fourn9/gantry-oss/releases/latest).
+You supply the agent runtime and model. Project MCP works on development files. It does not send motion commands to a live robot.
+
+## A 2 mm camera shift
+
+A wrist camera hits the frame of a robot arm. Move its mount inward by 2 mm, but keep the estimated pick point at X = 20 mm. What happens if you only change the mount?
+
+| Revision | Inward shift | Control offset | Estimated X | Check |
+| --- | ---: | ---: | ---: | --- |
+| Original | 0 mm | 26 mm | 20 mm | Pass |
+| Mount only | 2 mm | 26 mm | 22 mm | Fail |
+| Mount and control | 2 mm | 24 mm | 20 mm | Pass |
+
+Run the [camera example](examples/gantry_camera.py) from this checkout with [patched Python 3.11+](docs/SECURITY-UPDATES.md) on macOS or Linux and a supported Gantry command sandbox.
+
+```sh
+PYTHONPATH=. python3 -B examples/gantry_camera.py
+```
+
+The script creates a temporary project and calls Gantry's project MCP handlers directly. Check the three `state_id` and `receipt_id` pairs in the JSON output. The failed intermediate check stays visible. A request based on the old revision is rejected. Even on success, `verified` and `formal_adoption` stay `false`.
+
+This is a one-axis calculation with scripted edits. It uses no model or hardware and cannot verify clearance or grasp accuracy. [Compare the code and CAD in Studio](https://gantryrobotics.org/demo/workspace#studio-work/bracket/state_bracket_v1/compare) to explore the same change in a separate, fictional browser project.
+
+[Get started](#get-started) · [Tool support](#tool-support) · [Documentation](#documentation) · [Latest packaged release](https://github.com/fourn9/gantry-oss/releases/latest) · [Website source](website/README.md)
 
 ## How it works
 

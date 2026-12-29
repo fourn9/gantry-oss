@@ -6,6 +6,7 @@ Use anonymous fixtures in a fresh private output directory. Outputs can contain 
 
 | Example | Demonstrates | Prerequisites |
 | --- | --- | --- |
+| [Camera shift](gantry_camera.py) | Reproduce a failing check, correct the control offset and reject a stale revision | [Python and command sandbox](../README.md#a-2-mm-camera-shift) |
 | [Development loop](development_loop.py) | HTTP capture, sharing and restoration | Installed Gantry |
 | [Production loop](production_loop.py) | Two scoped APIs, imported engineering inputs, same-unit reinspection, regression and recurrence. Add `--studio` for an interactive example | [Local setup](../docs/PRODUCTION_APIS.md) |
 | [Export OpenAPI](export_openapi.py) | Offline request schemas and route boundaries for `engineering` and `platform` | Python and the Gantry package |
